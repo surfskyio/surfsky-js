@@ -285,7 +285,6 @@ export class Browser extends Page implements AsyncDisposable {
         );
         await this._pageReady(created.targetId, deadline);
       }
-      await deadline.race(this._waitReady());
     } catch (err) {
       await this.close();
       throw err;

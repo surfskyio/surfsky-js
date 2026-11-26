@@ -290,17 +290,18 @@ export class BrowserPool implements AsyncDisposable {
 
   async #startBrowser(): Promise<Browser> {
     const session = await this.#client.profiles.startOneTime(this.sessionOptions);
-    let browser: Browser;
+    const browser = new Browser(session, {
+      blockResources: this.blockedResources,
+      blockUrls: this.blockedUrls,
+      createWebSocket: this.#createWebSocket,
+      logger: this.#client.logger,
+    });
     try {
-      browser = new Browser(session, {
-        blockResources: this.blockedResources,
-        blockUrls: this.blockedUrls,
-        createWebSocket: this.#createWebSocket,
-        logger: this.#client.logger,
-      });
       await browser.connect();
+      // the page found open is our own start tab: a failed setup is never leased
+      await browser._waitReady();
     } catch (err) {
-      await stopSession(this.#client, session.internal_uuid);
+      await this.#teardown(browser);
       throw err;
     }
     this.#client.logger.info(`pool browser ${browser.internalUuid} started`);

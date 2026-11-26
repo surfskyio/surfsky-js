@@ -10,7 +10,7 @@ milliseconds, default 30 000, and throw `BrowserTimeoutError`.
 
 | Method | Description |
 | --- | --- |
-| `scrape(url, options)` | One page from the cloud's pre-started browsers (`POST /scrape`): no session to start or stop. Returns `ScrapeResult`. |
+| `scrape(url, options)` | One page through the Scraping API (`POST /scrape`): no session to start or stop. Returns `ScrapeResult`. |
 | `session({ profileUuid, signal, ...options })` | Start a session. Returns the `Session` (`internal_uuid`, `ws_url`) with `stop()` and `await using` support. An abort of `signal` stops the session the start created. |
 | `browser({ profileUuid, blockResources, blockUrls, connectTimeout, commandTimeout, signal, ...options })` | Start a session and connect a `Browser`. `close()` stops both, and so does an abort of `signal`. |
 | `browsers({ concurrency: "auto", blockResources, blockUrls, ...options })` | An open `BrowserPool`. `close()` stops every browser. |
@@ -46,8 +46,8 @@ Scrape options, the same for `client.scrape(url, options)` and
 `client.profiles.scrape(session, url, options)`, keep the API's snake_case and units:
 `formats` (`html`, `raw_html`, `markdown`, `links`, `screenshot`, `cookies`; default `["html"]`),
 `only_main_content` (default `true`, applies to `html` and `markdown`),
-`screenshot_options` (`{ full_page: true, format: "png" | "jpeg", quality }`), `cookies`
-(set before navigation), `wait` (seconds), `wait_until`, `wait_for`, `timeout`
+`screenshot_options` (`{ full_page: true, format: "png" | "jpeg", quality }`),
+`wait` (seconds), `wait_until`, `wait_for`, `timeout`
 (milliseconds, default 30 000), `auto_captcha_solve` (default `true`, solves every captcha
 the scrape finds, on a challenge page or on the page itself, paid types included; a solve
 can add 10 to 60 seconds and costs a captcha charge; `false` solves none and still reports
@@ -57,19 +57,35 @@ or `{ type: "scroll", direction }`, `{ type: "wait", ms }` or `{ type: "wait", s
 run with human emulation, and `{ type: "solve" }`, which solves the captcha on the page at
 that step even with `auto_captcha_solve: false`) and `block_resources` (absent blocks
 images, media and fonts unless a screenshot is requested, and unblocks them before a captcha
-solve; `[]` blocks nothing). The server gives a scrape 120 seconds. `ScrapeResult` has
-`url`, `final_url`, `status`, `status_text`, `title`, `content_type`, `metadata`
-(`description`, `language`, `canonical_url`, `og_*`), and a field per requested format:
-`content` (cleaned `html`), `raw_html`, `markdown`, `links` (absolute URLs), `screenshot`
-(base64), `cookies` (the jar after the scrape, accepted as `cookies` of the next request).
-`challenge` is `null` or the last challenge page, block page or page captcha the scrape
-found: `kind` (`challenge_page`, `block_page` or `page_captcha`), `captcha` (the provider
+solve; `[]` blocks nothing). The server gives a scrape 120 seconds.
+
+`client.scrape(url, options)` runs in a browser shared with your other scrapes or started for
+it, and also takes `proxy` (`{ type, country, region, city, asn, pool, lat, lon }`: `type` is
+`datacenter`, `residential` or `mobile`; the location is `country` (two letters) with optional
+`region`, `city` and `asn`, or `pool`, or `lat` with `lon`, with the same rules as a
+`{ tier: "premium" }` proxy; a location beyond `country` is served on `residential` or `mobile`
+only; left out, the service chooses), `retry` (default `true`;
+`false` gives the scrape one try) and `new_browser` (default `false`; `true` runs it in a
+browser of its own). `client.profiles.scrape` takes `cookies` instead, set before
+navigation.
+
+`ScrapeResult` has `url`, `final_url`, `status`, `status_text`, `title`, `content_type`,
+`metadata` (`description`, `language`, `canonical_url`, `og_*`), and a field per requested
+format: `content` (cleaned `html`), `raw_html`, `markdown`, `links` (absolute URLs),
+`screenshot` (base64), `cookies` (the jar after the scrape, accepted as `cookies` of a
+session or of `client.profiles.scrape`). After `client.scrape`, `proxy` is the proxy that
+served it, in the fields of the request's `proxy`: `type` is its kind, and the location fields
+are the ones the request named; with none named, `residential` and `mobile` have `pool`, the
+part of the world near the region called, and `datacenter` has `type` alone. `challenge` is
+`null` or the last
+challenge page, block page or page captcha the scrape found: `kind` (`challenge_page`, `block_page` or `page_captcha`), `captcha` (the provider
 type, `null` without a widget), `solved` (`true` once the page behind a challenge page
 loaded or the page captcha was solved, `false` if it was still there at the end; an unsolved
 captcha does not throw) and `cost` (the request's total captcha charge as a decimal string,
 `"0"` if none). A scrape that fails throws `BadRequestError` whose `code` names the cause
 (`page_load_timeout`, `selector_timeout`, `site_unreachable`, `action_failed`,
-`scrape_timeout`, `scrape_error`) and whose `body.data` can carry the `content` and
+`scrape_timeout`, `scrape_error`; `proxy_country_unavailable` before any try, when no
+proxy serves `country`) and whose `body.data` can carry the `content` and
 `screenshot` of the page the browser was left on.
 
 `logger` takes `{ debug, info, warn, error }` (any subset). By default warnings
@@ -161,7 +177,7 @@ and `hover` also take `waitForVisible`, `scrollIntoView`, `preDelay`,
 | --- | --- |
 | `evaluate(expression, { args, isolated: true, awaitPromise: true })` | Run JS. A function, or a string that looks like one, is called with `args` as JSON; anything else is an expression. Isolated world by default. |
 | `waitForFunction(expression, { args, isolated, timeout })` | Poll until truthy. Returns the value. |
-| `send(method, params)` | Raw page-level CDP command. |
+| `send(method, params, timeout)` | Raw page-level CDP command. `timeout` raises `commandTimeout` for this command. |
 | `browser.cdp` | Raw browser-level client: `send`, `post`, `on`. |
 
 ## Cookies and storage

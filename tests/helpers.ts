@@ -191,6 +191,8 @@ export class FakeCDPServer {
   sync = false;
   /** Methods recorded but never answered, the way a busy cloud stalls a command. */
   readonly hangs: Set<string> = new Set();
+  /** Sessions that never answer: a busy or closing tab. */
+  readonly silent: Set<string> = new Set();
 
   readonly create: (url: string) => FakeWebSocket = (url) => {
     const socket = new FakeWebSocket(url);
@@ -223,7 +225,7 @@ export class FakeCDPServer {
       sessionId: message.sessionId,
     };
     this.calls.push(call);
-    if (this.hangs.has(call.method)) return;
+    if (this.hangs.has(call.method) || this.silent.has(call.sessionId ?? "")) return;
     const responder = this.responders.get(call.method);
     const deliver = (): void => {
       let result: unknown;

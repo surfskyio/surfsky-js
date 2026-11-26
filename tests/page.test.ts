@@ -45,15 +45,9 @@ describe("setup", () => {
     chrome.respond("Page.setLifecycleEventsEnabled", () => ({
       error: { message: "nope" },
     }));
-    await expect(fakeBrowser({ chrome })).rejects.toThrow(
-      "Page.setLifecycleEventsEnabled: nope",
-    );
-    expect(chrome.socket?.closed).toBe(true);
-    // a later page's failed setup surfaces on its first command instead
-    const { browser, chrome: ours } = await start();
-    ours.respond("Page.setLifecycleEventsEnabled", (_p, sessionId) =>
-      sessionId === browser._sessionId ? {} : { error: { message: "nope" } },
-    );
+    const { browser } = await start({ chrome });
+    await expect(browser.title()).rejects.toThrow("Page.setLifecycleEventsEnabled: nope");
+    // newPage waits for the page it opens, so its failed setup fails newPage
     const page = await browser.newPage().catch((e) => e);
     expect(page).toBeInstanceOf(CDPError);
     expect(page.message).toBe("Page.setLifecycleEventsEnabled: nope");
@@ -1262,6 +1256,16 @@ describe("passChallenge", () => {
       result: { challenge: "passed" },
     });
     expect((await result).status).toBe("passed");
+  });
+
+  test("typing a long text outlasts a short commandTimeout", async () => {
+    const { browser, chrome } = await start({ commandTimeout: 20 });
+    chrome.hangs.add("Human.type");
+    const typed = browser.keyboard.type("x".repeat(300));
+    await sleep(60);
+    const call = chrome.calls.at(-1)!;
+    chrome.socket?.message({ id: call.id, sessionId: call.sessionId, result: {} });
+    await typed;
   });
 });
 

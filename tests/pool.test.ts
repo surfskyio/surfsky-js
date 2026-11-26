@@ -328,6 +328,24 @@ describe("plan limits", () => {
     await expect(open.lease(async () => 1)).rejects.toThrow("no");
     expect(r.stops().map((s) => s.path)).toEqual(["/profiles/sess-1/stop"]);
   });
+
+  test("a browser whose start tab fails its setup is stopped, not leased", async () => {
+    const r = rig();
+    const createWebSocket = (url: string) => {
+      const chrome = new FakeChrome();
+      chrome.startUrl = "chrome://newtab/";
+      chrome.respond("Page.enable", () => ({ error: { message: "rejected" } }));
+      return chrome.create(url);
+    };
+    open = await new BrowserPool(r.client, {
+      createWebSocket,
+      concurrency: 1,
+    }).open();
+    const handler = vi.fn(async () => 1);
+    await expect(open.lease(handler)).rejects.toThrow("Page.enable: rejected");
+    expect(handler).not.toHaveBeenCalled();
+    expect(r.stops().map((s) => s.path)).toEqual(["/profiles/sess-1/stop"]);
+  });
 });
 
 describe("map", () => {

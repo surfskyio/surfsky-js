@@ -278,6 +278,74 @@ test("client.scrape posts one object to /scrape", async () => {
   });
 });
 
+test("client.scrape sends a proxy, retry and the browser choice", async () => {
+  const data = { content: "", proxy: { type: "residential", country: "DE" } };
+  const { client, requests } = testClient([ok(data), ok(data)]);
+  const got = await client.scrape("https://x", {
+    proxy: { type: "residential", country: "DE" },
+    retry: false,
+  });
+  await client.scrape("https://x", { proxy: { country: "DE" }, new_browser: true });
+  expect(got.proxy).toEqual({ type: "residential", country: "DE" });
+  expect(requests[0]?.body).toEqual({
+    url: "https://x",
+    proxy: { type: "residential", country: "DE" },
+    retry: false,
+  });
+  expect(requests[1]?.body).toEqual({
+    url: "https://x",
+    proxy: { country: "DE" },
+    new_browser: true,
+  });
+});
+
+test("client.scrape sends the proxy location", async () => {
+  const { client, requests } = testClient([ok({}), ok({}), ok({})]);
+  const proxies = [
+    {
+      type: "residential",
+      country: "US",
+      region: "california",
+      city: "los angeles",
+      asn: 7018,
+    },
+    { pool: "westeurope" },
+    { type: "mobile", lat: 48.85, lon: 2.35 },
+  ] as const;
+  for (const proxy of proxies) await client.scrape("https://x", { proxy });
+  expect(requests.map((r) => r.body)).toEqual(
+    proxies.map((proxy) => ({ url: "https://x", proxy })),
+  );
+});
+
+test("the scrape proxy takes no session proxy field", async () => {
+  const { client, requests } = testClient([]);
+  await expect(
+    // @ts-expect-error the Scraping API takes no session_minutes
+    client.scrape("https://x", { proxy: { country: "US", session_minutes: 10 } }),
+  ).rejects.toThrow(/"session_minutes"/);
+  expect(requests).toHaveLength(0);
+});
+
+test("cookies go only to a scrape in your own session", async () => {
+  const { client, requests } = testClient([ok({ content: "" })]);
+  // @ts-expect-error the Scraping API takes no cookies
+  await expect(client.scrape("u", { cookies: "a=b" })).rejects.toThrow(/"cookies"/);
+  const scrapingApiOnly = [
+    { proxy: { type: "mobile" } },
+    { retry: false },
+    { new_browser: true },
+  ];
+  for (const option of scrapingApiOnly) {
+    await expect(
+      client.profiles.scrape(session, "https://x", option as never),
+    ).rejects.toThrow(`"${Object.keys(option)[0]}"`);
+  }
+  await client.profiles.scrape(session, "https://x", { cookies: "a=b" });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.body).toEqual({ url: "https://x", cookies: "a=b" });
+});
+
 test("a failed scrape carries its code and the page it was left on", async () => {
   const body = {
     success: false,

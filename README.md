@@ -35,11 +35,11 @@ console.log(page.status, page.markdown);
 The examples use top-level `await`: run them as ES modules (`"type": "module"`,
 `.mjs` or `.mts`).
 
-`scrape` runs in a pre-started cloud browser, so there is no session to stop.
-Formats: `html` (cleaned, the default), `raw_html`, `markdown`, `links`,
-`screenshot`, `cookies`. Scrape options keep the API's snake_case: `wait_for`,
-`only_main_content`, `actions`. The [API reference](https://github.com/surfskyio/surfsky-js/blob/main/docs/api.md)
-lists them all.
+`scrape` runs in a browser shared with your other scrapes or started for it, so
+there is no session to stop. Formats: `html` (cleaned, the default), `raw_html`,
+`markdown`, `links`, `screenshot`, `cookies`. Scrape options keep the API's
+snake_case: `wait_for`, `only_main_content`, `actions`, `new_browser`. The
+[API reference](https://github.com/surfskyio/surfsky-js/blob/main/docs/api.md) lists them all.
 
 ## Browser sessions
 

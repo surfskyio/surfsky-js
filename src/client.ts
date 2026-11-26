@@ -166,7 +166,7 @@ export class Surfsky implements AsyncDisposable {
     });
   }
 
-  /** One page from the cloud's pre-started browsers: no session to start or stop. */
+  /** One page through the Scraping API: no session to start or stop. */
   async scrape(url: string, options: ScrapeOptions = {}): Promise<ScrapeResult> {
     return this.call(scrapeSpec(null, { url, ...options }));
   }

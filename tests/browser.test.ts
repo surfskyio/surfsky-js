@@ -150,6 +150,25 @@ describe("connect", () => {
     expect(chrome.onSession("S-B")).toContain("Runtime.runIfWaitingForDebugger");
   });
 
+  test.each([
+    ["busy", false],
+    ["closing", true],
+  ])(
+    "another client's page that never answers does not hold up ours (%s)",
+    async (_, closing) => {
+      // without newContext the first page attached is adopted, often another
+      // client's tab, and one that is busy or being closed answers nothing
+      const chrome = new FakeChrome();
+      chrome.startUrl = "https://busy.test/";
+      chrome.silent.add("S-T1");
+      const { browser } = await start({ chrome, commandTimeout: 300 });
+      if (closing) chrome.detach("S-T1");
+      const page = await browser.newPage();
+      expect(page.targetId).toBe("T2");
+      expect(await page.url()).toBe("about:blank");
+    },
+  );
+
   test("closing a browser in a new context disposes the context", async () => {
     const warn = vi.fn();
     const { browser, chrome } = await start({

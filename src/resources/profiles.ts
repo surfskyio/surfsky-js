@@ -13,6 +13,7 @@ import type {
   Profile,
   ProfileCreateRequest,
   ProfileRef,
+  ProfileScrapeRequest,
   ProfileSummary,
   ProfileUpdateRequest,
   ProxyLike,
@@ -26,6 +27,7 @@ import {
   parseListPageRequest,
   parseOneTimeStartRequest,
   parseProfileCreateRequest,
+  parseProfileScrapeRequest,
   parseProfileStartRequest,
   parseProfileUpdateRequest,
   parseScrapeRequest,
@@ -39,6 +41,7 @@ export type ProfileUpdate = WithProxyInput<ProfileUpdateRequest>;
 export type ProfileCreate = WithProxyInput<ProfileCreateRequest>;
 
 export type ScrapeOptions = Omit<ScrapeRequest, "url">;
+export type ProfileScrapeOptions = Omit<ProfileScrapeRequest, "url">;
 
 export type ListPageOptions = ListPageRequest;
 
@@ -162,15 +165,16 @@ export function importCookiesSpec(uuid: string, cookies: string | Cookie[]): Spe
   };
 }
 
-/** `null` is `POST /scrape`, served by the cloud's pre-started browsers. */
+/** `null` is `POST /scrape`, the Scraping API. */
 export function scrapeSpec(
   session: Session | string | null,
-  request: ScrapeRequest,
+  request: ScrapeRequest | ProfileScrapeRequest,
 ): Spec<ScrapeResult> {
   return {
     method: "POST",
     path: session === null ? "/scrape" : `/profiles/${sessionUuid(session)}/scrape`,
-    json: parseScrapeRequest(request),
+    json:
+      session === null ? parseScrapeRequest(request) : parseProfileScrapeRequest(request),
     timeout: SCRAPE_TIMEOUT,
   };
 }
@@ -285,7 +289,7 @@ export class Profiles {
   async scrape(
     session: Session | string,
     url: string,
-    options: ScrapeOptions = {},
+    options: ProfileScrapeOptions = {},
   ): Promise<ScrapeResult> {
     return this.client.call(scrapeSpec(session, { url, ...options }));
   }

@@ -4,6 +4,7 @@ export { type DeviceModelsOptions, Fingerprints } from "./fingerprints.js";
 export {
   type ListPageOptions,
   type ProfileCreate,
+  type ProfileScrapeOptions,
   Profiles,
   type ProfileUpdate,
   type ScrapeOptions,

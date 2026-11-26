@@ -1,6 +1,10 @@
 import type { KeyModifier, MouseButton, ScrollBehavior } from "../types.js";
 
-export type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
+export type Send = (
+  method: string,
+  params?: Record<string, unknown>,
+  timeout?: number,
+) => Promise<any>;
 
 export function cdpParams(given: Record<string, unknown>): Record<string, unknown> {
   const params: Record<string, unknown> = {};
@@ -70,7 +74,8 @@ export class Keyboard {
   }
 
   type(text: string): Promise<any> {
-    return this.#send("Human.type", { text });
+    // 2 s a character: the slowest of 1000 cloud personas took 0.5 on prose, 1.05 on newlines
+    return this.#send("Human.type", { text }, text.length * 2000);
   }
 
   press(key: string, options: PressOptions = {}): Promise<any> {
@@ -115,12 +120,16 @@ export abstract class Actions {
   readonly mouse: Mouse;
 
   constructor() {
-    const send: Send = (method, params) => this.send(method, params);
+    const send: Send = (method, params, timeout) => this.send(method, params, timeout);
     this.keyboard = new Keyboard(send);
     this.mouse = new Mouse(send);
   }
 
-  abstract send(method: string, params?: Record<string, unknown>): Promise<any>;
+  abstract send(
+    method: string,
+    params?: Record<string, unknown>,
+    timeout?: number,
+  ): Promise<any>;
 
   click(selector: string, options: ClickOptions = {}): Promise<any> {
     return this.send("Human.click", cdpParams({ selector, ...options }));

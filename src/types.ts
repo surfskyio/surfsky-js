@@ -7,6 +7,7 @@ const arch = z.enum(["x86", "arm"]);
 const deviceType = z.enum(["phone", "tablet"]);
 const waitUntil = z.enum(["domcontentloaded", "load", "networkidle", "commit"]);
 const proxyType = z.enum(["residential", "mobile"]);
+const scrapeProxyType = z.enum(["datacenter", "residential", "mobile"]);
 const profileOrdering = z.enum([
   "created",
   "-created",
@@ -51,6 +52,7 @@ export type Arch = z.infer<typeof arch>;
 export type DeviceType = z.infer<typeof deviceType>;
 export type WaitUntil = z.infer<typeof waitUntil>;
 export type ProxyType = z.infer<typeof proxyType>;
+export type ScrapeProxyType = z.infer<typeof scrapeProxyType>;
 export type ProfileOrdering = z.infer<typeof profileOrdering>;
 export type RegionalPool = z.infer<typeof regionalPool>;
 export type CaptchaType = z.infer<typeof captchaType>;
@@ -155,22 +157,16 @@ const shared = z.strictObject({
   country: z.string().min(1).optional(),
 });
 
-// no tier: premium if the account has a premium provider, else shared
-const premium = z
+const proxyLocation = z
   .strictObject({
-    tier: z.literal("premium").optional(),
+    /** Two letters. */
     country: z.string().min(1).optional(),
     region: z.string().min(1).optional(),
     city: z.string().min(1).optional(),
-    type: proxyType.optional(),
     pool: regionalPool.optional(),
     asn: z.number().int().min(1).max(4294967295).optional(),
     lat: z.number().min(-90).max(90).optional(),
     lon: z.number().min(-180).max(180).optional(),
-    session_minutes: z.number().int().min(1).max(10080).optional(),
-    unique_ip: z.boolean().optional(),
-    keep_asn: z.boolean().optional(),
-    keep_ip: z.boolean().optional(),
   })
   .superRefine((p, ctx) => {
     const gps = p.lat !== undefined || p.lon !== undefined;
@@ -189,6 +185,16 @@ const premium = z
     if (set(p.city) && !set(p.region)) ctx.addIssue("city targeting requires region");
     if (set(p.asn) && !set(p.country)) ctx.addIssue("asn targeting requires country");
   });
+
+// no tier: premium if the account has a premium provider, else shared
+const premium = proxyLocation.safeExtend({
+  tier: z.literal("premium").optional(),
+  type: proxyType.optional(),
+  session_minutes: z.number().int().min(1).max(10080).optional(),
+  unique_ip: z.boolean().optional(),
+  keep_asn: z.boolean().optional(),
+  keep_ip: z.boolean().optional(),
+});
 
 const proxySelector = z.discriminatedUnion("tier", [shared, premium], {
   // only the discriminator; a non-object keeps zod's "expected object"
@@ -309,7 +315,7 @@ const scrapeAction = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("solve") }),
 ]);
 
-const scrapeRequest = z.strictObject({
+const scrapeBase = z.strictObject({
   url: z.string(),
   /** Default `["html"]`. */
   formats: z.array(scrapeFormat).optional(),
@@ -324,8 +330,6 @@ const scrapeRequest = z.strictObject({
       quality: z.number().int().min(1).max(100).optional(),
     })
     .optional(),
-  /** Set before navigation. */
-  cookies: cookieInput.optional(),
   /** Seconds, 0-60. */
   wait: z.number().min(0).max(60).optional(),
   wait_until: waitUntil.optional(),
@@ -339,6 +343,20 @@ const scrapeRequest = z.strictObject({
   block_resources: z.array(z.enum(["image", "media", "font", "stylesheet"])).optional(),
 });
 
+const scrapeRequest = scrapeBase.extend({
+  /** Left out, the service chooses. */
+  proxy: proxyLocation.safeExtend({ type: scrapeProxyType.optional() }).optional(),
+  /** Default true; false gives the scrape one try. */
+  retry: z.boolean().optional(),
+  /** Default false; true runs the scrape in a browser started for it. */
+  new_browser: z.boolean().optional(),
+});
+
+const profileScrapeRequest = scrapeBase.extend({
+  /** Set before navigation. */
+  cookies: cookieInput.optional(),
+});
+
 export type OneTimeStartRequest = z.infer<typeof oneTimeStartRequest>;
 export type ProfileStartRequest = z.infer<typeof profileStartRequest>;
 export type ProfileCreateRequest = z.infer<typeof profileCreateRequest>;
@@ -346,6 +364,8 @@ export type ProfileCreateRequest = z.infer<typeof profileCreateRequest>;
 export type ProfileUpdateRequest = z.input<typeof profileUpdateRequest>;
 export type ListPageRequest = z.infer<typeof listPageRequest>;
 export type ScrapeRequest = z.infer<typeof scrapeRequest>;
+export type ProfileScrapeRequest = z.infer<typeof profileScrapeRequest>;
+export type ScrapeProxy = NonNullable<ScrapeRequest["proxy"]>;
 export type ScrapeFormat = z.infer<typeof scrapeFormat>;
 export type ScrapeAction = z.infer<typeof scrapeAction>;
 
@@ -377,6 +397,10 @@ export const parseProfileCreateRequest: Parser<ProfileCreateRequest> = parser(
 export const parseProfileUpdateRequest: Parser<z.output<typeof profileUpdateRequest>> =
   parser(profileUpdateRequest, "update");
 export const parseScrapeRequest: Parser<ScrapeRequest> = parser(scrapeRequest, "scrape");
+export const parseProfileScrapeRequest: Parser<ProfileScrapeRequest> = parser(
+  profileScrapeRequest,
+  "scrape",
+);
 export const parseListPageRequest: Parser<ListPageRequest> = parser(
   listPageRequest,
   "listPage",
@@ -474,6 +498,17 @@ export interface ScrapeChallenge {
   cost: string;
 }
 
+export interface ScrapeResultProxy {
+  type: Loose<ScrapeProxyType>;
+  country?: string | null;
+  region?: string | null;
+  city?: string | null;
+  asn?: number | null;
+  pool?: Loose<RegionalPool> | null;
+  lat?: number | null;
+  lon?: number | null;
+}
+
 export interface ScrapeResult {
   url?: string | null;
   final_url?: string | null;
@@ -484,6 +519,8 @@ export interface ScrapeResult {
   metadata?: ScrapeMetadata | null;
   /** The last challenge page, block page or page captcha the scrape found. */
   challenge?: ScrapeChallenge | null;
+  /** The proxy that served `client.scrape`: its kind and the location asked for. */
+  proxy?: ScrapeResultProxy | null;
   cookies?: Cookie[] | null;
   /** The `html` format: cleaned HTML. */
   content?: string | null;

@@ -298,10 +298,14 @@ export class Page extends Actions {
     return this._closed;
   }
 
-  override async send(method: string, params?: Record<string, unknown>): Promise<any> {
+  override async send(
+    method: string,
+    params?: Record<string, unknown>,
+    timeout?: number,
+  ): Promise<any> {
     this._requireOpen();
     await this._waitReady();
-    return this._send(method, params);
+    return this._send(method, params, timeout);
   }
 
   /** @internal */
@@ -314,8 +318,10 @@ export class Page extends Actions {
   async _send(
     method: string,
     params?: Record<string, unknown>,
-    timeout: number | null = this._browser.commandTimeout,
+    longer = 0,
   ): Promise<any> {
+    const { commandTimeout } = this._browser;
+    const timeout = commandTimeout === null ? null : Math.max(commandTimeout, longer);
     try {
       return await withTimeout(
         this.cdp.send(method, params, this._sessionId),
@@ -826,7 +832,10 @@ export class Page extends Actions {
       if (top < 0 || bottom > viewport) {
         await this.scroll({ deltaY: middle - viewport / 2 });
       } else if (row && (row.y < top || row.y + row.height > bottom)) {
-        await this.mouse.move(box.x + box.width / 2, middle);
+        await this.mouse.move(
+          box.x + box.width * (0.3 + Math.random() * 0.4),
+          top + box.height * (0.3 + Math.random() * 0.4),
+        );
         await this.scroll({ deltaY: row.y + row.height / 2 - middle });
       } else {
         break;
@@ -1037,15 +1046,10 @@ export class Page extends Actions {
   async passChallenge(options: PassChallengeOptions = {}): Promise<ChallengeResult> {
     this._requireOpen();
     await this._waitReady();
-    const { commandTimeout } = this._browser;
-    const limit =
-      commandTimeout === null
-        ? null
-        : Math.max(commandTimeout, (options.timeout ?? CHALLENGE_TIMEOUT) + 5_000);
     const reply = await this._send(
       "Captcha.solve",
       cdpParams({ challengeOnly: true, ...options }),
-      limit,
+      (options.timeout ?? CHALLENGE_TIMEOUT) + 5_000,
     );
     return {
       status: reply.challenge,
