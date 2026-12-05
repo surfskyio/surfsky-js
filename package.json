@@ -1,6 +1,6 @@
 {
   "name": "surfsky",
-  "version": "0.0.22",
+  "version": "0.1.0",
   "description": "TypeScript SDK for the Surfsky antidetect browser cloud.",
   "keywords": [
     "surfsky",
