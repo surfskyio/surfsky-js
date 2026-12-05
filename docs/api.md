@@ -22,7 +22,11 @@ milliseconds, default 30 000, and throw `BrowserTimeoutError`.
 Session options: `fingerprint`, `proxy`, `browser_settings`
 (`inactive_kill_timeout`, `cache_enabled`, `cache_key`), `enable_chromedriver`,
 `extensions` (up to 5 uuids), `proxy_blacklist`, `domain_routes`, `cookies`.
-`fingerprint` and `cookies` apply to one-time sessions only. Requests are
+`fingerprint` and `cookies` apply to one-time sessions only.
+`proxy` is your own proxy URL or a `ProxyOptions` object: `type` (`datacenter`, `residential` or `mobile`;
+left out, the service chooses), the location (`country`, with optional `region`, `city` and
+`asn`; or `pool`; or `lat` with `lon`) and how long the IP lasts (`session_minutes`,
+`unique_ip`, `keep_asn`, `keep_ip`). A datacenter proxy takes `country` only. Requests are
 validated with [zod](https://zod.dev) before they leave: an unknown key, a
 bad range or an impossible proxy targeting throws `ValidationError`, so a typo
 never starts a billed session.
@@ -60,11 +64,9 @@ images, media and fonts unless a screenshot is requested, and unblocks them befo
 solve; `[]` blocks nothing). The server gives a scrape 120 seconds.
 
 `client.scrape(url, options)` runs in a browser shared with your other scrapes or started for
-it, and also takes `proxy` (`{ type, country, region, city, asn, pool, lat, lon }`: `type` is
-`datacenter`, `residential` or `mobile`; the location is `country` (two letters) with optional
-`region`, `city` and `asn`, or `pool`, or `lat` with `lon`, with the same rules as a
-`{ tier: "premium" }` proxy; a location beyond `country` is served on `residential` or `mobile`
-only; left out, the service chooses), `retry` (default `true`;
+it, and also takes `proxy` (the object a session takes, without `session_minutes`,
+`unique_ip`, `keep_asn` and `keep_ip`; `country` is two letters; a location beyond `country` is
+served on `residential` or `mobile` only; left out, the service chooses), `retry` (default `true`;
 `false` gives the scrape one try) and `new_browser` (default `false`; `true` runs it in a
 browser of its own). `client.profiles.scrape` takes `cookies` instead, set before
 navigation.
@@ -223,7 +225,7 @@ is accepted.
 | Namespace | Methods |
 | --- | --- |
 | `client.profiles` | `startOneTime(options)`, `start(uuid, options)`, `stop(session)`, `stopAll()`, `listActive()`, `create({ title, fingerprint, description, proxy, cookies, storage_options })`, `get(uuid)`, `update(uuid, fields)`, `delete(uuid)`, `deleteMany(uuids)`, `listPage({ page, page_len, ordering })`, `iterAll({ page_len, ordering })`, `exportCookies(uuid, { export_format })`, `importCookies(uuid, cookies)`, `scrape(session, url, options)` |
-| `client.proxies` | `countries()`, `regions(country)`, `cities(country, region)`, `quota()`, `premiumStats()`, `sharedCountries()`, `sharedQuota()`, `sharedStats()`. The first four need a premium provider on the account. |
+| `client.proxies` | `countries()`, `regions(country)`, `cities(country, region)`, `quota()`, `premiumStats()`, `sharedCountries()`, `sharedQuota()`, `sharedStats()`. `quota()` and `premiumStats()` count residential and mobile traffic, the `shared*` ones datacenter; the first four need residential and mobile proxies on the account. |
 | `client.fingerprints` | `renderers(os, osArch)`, `screens(os, osArch)`, `deviceModels({ os, os_arch, os_version, device_type })` |
 | `client.extensions` | `upload(file, name)` (path, bytes or Blob, zip up to 100 MB), `listAll()`, `get(uuid)`, `update(uuid, { name })`, `delete(uuid)` |
 | `client.account` | `browserLimits()`, `maxBrowsers()` |

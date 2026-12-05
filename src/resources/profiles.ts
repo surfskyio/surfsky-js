@@ -45,6 +45,14 @@ export type ProfileScrapeOptions = Omit<ProfileScrapeRequest, "url">;
 
 export type ListPageOptions = ListPageRequest;
 
+// the browser start's words; goes when the API takes the three kinds there too
+function startProxy(proxy: ProxyLike | null | undefined): unknown {
+  if (proxy == null || typeof proxy === "string") return proxy;
+  const { type, ...fields } = proxy;
+  if (type === "datacenter") return { tier: "shared", country: fields.country };
+  return type ? { tier: "premium", type, ...fields } : fields;
+}
+
 // the server gives a scrape up to 120s
 export const SCRAPE_TIMEOUT = 150_000;
 
@@ -57,7 +65,11 @@ export function startOneTimeSpec(
   proxy: ProxyLike | null | undefined,
 ): Spec<Session> {
   const request = parseOneTimeStartRequest({ ...options, proxy });
-  return { method: "POST", path: "/profiles/one_time", json: request };
+  return {
+    method: "POST",
+    path: "/profiles/one_time",
+    json: { ...request, proxy: startProxy(request.proxy) },
+  };
 }
 
 export function startSpec(
@@ -69,7 +81,7 @@ export function startSpec(
   return {
     method: "POST",
     path: `/profiles/${ref(uuid)}/start`,
-    json: request,
+    json: { ...request, proxy: startProxy(request.proxy) },
   };
 }
 
@@ -98,7 +110,11 @@ export function createSpec(
   proxy: ProxyLike | null | undefined,
 ): Spec<ProfileRef> {
   const request = parseProfileCreateRequest({ ...options, proxy });
-  return { method: "POST", path: "/profiles", json: request };
+  return {
+    method: "POST",
+    path: "/profiles",
+    json: { ...request, proxy: startProxy(request.proxy) },
+  };
 }
 
 export function getSpec(uuid: string): Spec<Profile> {
@@ -106,7 +122,8 @@ export function getSpec(uuid: string): Spec<Profile> {
 }
 
 export function updateSpec(uuid: string, fields: ProfileUpdateRequest): Spec<Profile> {
-  const body: Record<string, unknown> = parseProfileUpdateRequest(fields);
+  const request = parseProfileUpdateRequest(fields);
+  const body: Record<string, unknown> = { ...request, proxy: startProxy(request.proxy) };
   for (const [key, value] of Object.entries(fields)) if (value === null) body[key] = null;
   return { method: "PATCH", path: `/profiles/${ref(uuid)}`, json: body };
 }

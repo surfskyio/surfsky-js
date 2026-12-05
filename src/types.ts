@@ -6,8 +6,7 @@ const os = z.enum(["win", "mac", "android"]);
 const arch = z.enum(["x86", "arm"]);
 const deviceType = z.enum(["phone", "tablet"]);
 const waitUntil = z.enum(["domcontentloaded", "load", "networkidle", "commit"]);
-const proxyType = z.enum(["residential", "mobile"]);
-const scrapeProxyType = z.enum(["datacenter", "residential", "mobile"]);
+const proxyType = z.enum(["datacenter", "residential", "mobile"]);
 const profileOrdering = z.enum([
   "created",
   "-created",
@@ -52,7 +51,6 @@ export type Arch = z.infer<typeof arch>;
 export type DeviceType = z.infer<typeof deviceType>;
 export type WaitUntil = z.infer<typeof waitUntil>;
 export type ProxyType = z.infer<typeof proxyType>;
-export type ScrapeProxyType = z.infer<typeof scrapeProxyType>;
 export type ProfileOrdering = z.infer<typeof profileOrdering>;
 export type RegionalPool = z.infer<typeof regionalPool>;
 export type CaptchaType = z.infer<typeof captchaType>;
@@ -152,13 +150,10 @@ const antiCaptcha = z.strictObject({
 
 export type AntiCaptcha = z.infer<typeof antiCaptcha>;
 
-const shared = z.strictObject({
-  tier: z.literal("shared"),
-  country: z.string().min(1).optional(),
-});
-
-const proxyLocation = z
+const proxy = z
   .strictObject({
+    /** Left out, the service chooses. */
+    type: proxyType.optional(),
     /** Two letters. */
     country: z.string().min(1).optional(),
     region: z.string().min(1).optional(),
@@ -167,8 +162,20 @@ const proxyLocation = z
     asn: z.number().int().min(1).max(4294967295).optional(),
     lat: z.number().min(-90).max(90).optional(),
     lon: z.number().min(-180).max(180).optional(),
+    session_minutes: z.number().int().min(1).max(10080).optional(),
+    unique_ip: z.boolean().optional(),
+    keep_asn: z.boolean().optional(),
+    keep_ip: z.boolean().optional(),
   })
   .superRefine((p, ctx) => {
+    const { type, country, session_minutes, unique_ip, keep_asn, keep_ip, ...location } =
+      p;
+    const located = Object.values(location).some((v) => v !== undefined);
+    const session = session_minutes || unique_ip || keep_asn || keep_ip;
+    if (type === "datacenter" && (located || session)) {
+      ctx.addIssue("datacenter proxies take 'country' only");
+      return;
+    }
     const gps = p.lat !== undefined || p.lon !== undefined;
     const set = (v: unknown): boolean => v !== undefined;
     const geo = set(p.country) || set(p.region) || set(p.city) || set(p.asn);
@@ -186,38 +193,21 @@ const proxyLocation = z
     if (set(p.asn) && !set(p.country)) ctx.addIssue("asn targeting requires country");
   });
 
-// no tier: premium if the account has a premium provider, else shared
-const premium = proxyLocation.safeExtend({
-  tier: z.literal("premium").optional(),
-  type: proxyType.optional(),
-  session_minutes: z.number().int().min(1).max(10080).optional(),
-  unique_ip: z.boolean().optional(),
-  keep_asn: z.boolean().optional(),
-  keep_ip: z.boolean().optional(),
-});
+export type ProxyOptions = z.infer<typeof proxy>;
+/** A proxy URL of your own, or a `ProxyOptions` object. */
+export type ProxyLike = string | ProxyOptions;
 
-const proxySelector = z.discriminatedUnion("tier", [shared, premium], {
-  // only the discriminator; a non-object keeps zod's "expected object"
-  error: (issue) =>
-    issue.code === "invalid_union" ? 'tier must be "shared" or "premium"' : undefined,
-});
-
-export type SharedProxy = z.infer<typeof shared>;
-export type PremiumProxy = z.infer<typeof premium>;
-/** A proxy URL of your own, or a selector for one of Surfsky's pools. */
-export type ProxyLike = string | SharedProxy | PremiumProxy;
-
-// a union would report "Invalid input"; this keeps the selector's own messages
+// a union would report "Invalid input"; this keeps the proxy's own messages
 const proxyLike = z.custom<ProxyLike>().superRefine((value, ctx) => {
   if (typeof value === "string") return;
   // a class instance (a `URL`, say) keeps its fields on the prototype: it would
-  // pass as an empty selector and run the session on an arbitrary premium proxy
+  // pass as an empty proxy and run the session on whatever the service chooses
   const proto = isRecord(value) ? Object.getPrototypeOf(value) : null;
   if (proto !== null && proto !== Object.prototype) {
-    ctx.addIssue("a proxy is a URL string or a plain selector object");
+    ctx.addIssue("a proxy is a URL string or a plain ProxyOptions object");
     return;
   }
-  for (const issue of proxySelector.safeParse(value).error?.issues ?? []) {
+  for (const issue of proxy.safeParse(value).error?.issues ?? []) {
     ctx.addIssue({ ...issue });
   }
 });
@@ -345,7 +335,20 @@ const scrapeBase = z.strictObject({
 
 const scrapeRequest = scrapeBase.extend({
   /** Left out, the service chooses. */
-  proxy: proxyLocation.safeExtend({ type: scrapeProxyType.optional() }).optional(),
+  proxy: proxy
+    .superRefine((p, ctx) => {
+      for (const name of [
+        "session_minutes",
+        "unique_ip",
+        "keep_asn",
+        "keep_ip",
+      ] as const) {
+        if (p[name]) ctx.addIssue(`${name} applies to a browser start only`);
+      }
+    })
+    // /scrape refuses these keys even when false
+    .transform(({ session_minutes, unique_ip, keep_asn, keep_ip, ...rest }) => rest)
+    .optional(),
   /** Default true; false gives the scrape one try. */
   retry: z.boolean().optional(),
   /** Default false; true runs the scrape in a browser started for it. */
@@ -363,9 +366,9 @@ export type ProfileCreateRequest = z.infer<typeof profileCreateRequest>;
 /** As the caller writes it; the parse strips the immutable fingerprint fields. */
 export type ProfileUpdateRequest = z.input<typeof profileUpdateRequest>;
 export type ListPageRequest = z.infer<typeof listPageRequest>;
-export type ScrapeRequest = z.infer<typeof scrapeRequest>;
+/** As the caller writes it; the parse drops the proxy's session options. */
+export type ScrapeRequest = z.input<typeof scrapeRequest>;
 export type ProfileScrapeRequest = z.infer<typeof profileScrapeRequest>;
-export type ScrapeProxy = NonNullable<ScrapeRequest["proxy"]>;
 export type ScrapeFormat = z.infer<typeof scrapeFormat>;
 export type ScrapeAction = z.infer<typeof scrapeAction>;
 
@@ -499,7 +502,7 @@ export interface ScrapeChallenge {
 }
 
 export interface ScrapeResultProxy {
-  type: Loose<ScrapeProxyType>;
+  type: Loose<ProxyType>;
   country?: string | null;
   region?: string | null;
   city?: string | null;

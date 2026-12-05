@@ -14,23 +14,23 @@ describe("ProxyCycle", () => {
   test("rejects a bare string and an empty list", () => {
     expect(() => new ProxyCycle("http://a" as never)).toThrow(/not a single URL/);
     expect(() => new ProxyCycle([])).toThrow(/at least one/);
-    expect(() => new ProxyCycle([{ tier: "shared", contry: "us" } as never])).toThrow(
+    expect(() => new ProxyCycle([{ type: "datacenter", contry: "us" } as never])).toThrow(
       /contry/,
     );
     expect(() => new ProxyCycle([new URL("http://a") as never])).toThrow(
-      /plain selector object/,
+      /plain ProxyOptions object/,
     );
   });
 
-  test("keeps the caller's own selectors", () => {
-    const selector = { tier: "premium", country: "us" } as const;
+  test("keeps the caller's own proxies", () => {
+    const selector = { type: "residential", country: "us" } as const;
     const cycle = new ProxyCycle([selector]);
     expect(cycle.proxies[0]).toBe(selector); // `proxies` is public: identity holds
   });
 });
 
 test("ProxyRandom picks from the list", () => {
-  const random = new ProxyRandom(["http://a", { tier: "shared", country: "us" }]);
+  const random = new ProxyRandom(["http://a", { type: "datacenter", country: "us" }]);
   for (let i = 0; i < 20; i++) expect(random.proxies).toContain(random.pick());
 });
 
@@ -55,8 +55,8 @@ describe("resolveProxy", () => {
     expect(await resolveProxy(undefined)).toBeUndefined();
     expect(await resolveProxy(null)).toBeNull();
     expect(await resolveProxy("http://a")).toBe("http://a");
-    expect(await resolveProxy({ tier: "premium", country: "us" })).toEqual({
-      tier: "premium",
+    expect(await resolveProxy({ type: "mobile", country: "us" })).toEqual({
+      type: "mobile",
       country: "us",
     });
   });

@@ -50,17 +50,17 @@ describe("errors", () => {
   });
 });
 
-describe("proxy selectors", () => {
-  test("accepts urls and selectors", () => {
+describe("proxies", () => {
+  test("accepts urls and ProxyOptions objects", () => {
     expect(parseProxyLike("http://u:p@h:1")).toBe("http://u:p@h:1");
-    expect(parseProxyLike({ tier: "shared", country: "us" })).toEqual({
-      tier: "shared",
+    expect(parseProxyLike({ type: "datacenter", country: "us" })).toEqual({
+      type: "datacenter",
       country: "us",
     });
     expect(
-      parseProxyLike({ tier: "premium", country: "us", region: "ny", city: "nyc" }),
+      parseProxyLike({ type: "residential", country: "us", region: "ny", city: "nyc" }),
     ).toEqual({
-      tier: "premium",
+      type: "residential",
       country: "us",
       region: "ny",
       city: "nyc",
@@ -85,8 +85,24 @@ describe("proxy selectors", () => {
     expect(() => parseProxyLike({ session_minutes: 0 })).toThrow(/session_minutes/);
   });
 
-  test("rejects typos, bad tiers and garbage", () => {
-    const typo = () => parseProxyLike({ tier: "shared", contry: "us" });
+  test.each([
+    { region: "ny" },
+    { city: "nyc" },
+    { asn: 7018 },
+    { pool: "europe" },
+    { lat: 1, lon: 2 },
+    { session_minutes: 10 },
+    { unique_ip: true },
+    { keep_asn: true },
+    { keep_ip: true },
+  ])("a datacenter proxy takes country only, not %j", (where) => {
+    expect(() => parseProxyLike({ type: "datacenter", ...where })).toThrow(
+      /^proxy: ✖ datacenter proxies take 'country' only$/,
+    );
+  });
+
+  test("rejects typos, the old words and garbage", () => {
+    const typo = () => parseProxyLike({ type: "datacenter", contry: "us" });
     expect(typo).toThrow(SurfskyError);
     expect(typo).toThrow(/Unrecognized key: "contry"/);
     expect(typo).toThrow(
@@ -94,17 +110,13 @@ describe("proxy selectors", () => {
         issues: [expect.objectContaining({ message: expect.stringMatching(/contry/) })],
       }),
     );
-    expect(() => parseProxyLike({ tier: "shared", region: "ny" })).toThrow(
-      /Unrecognized key: "region"/,
-    );
-    expect(() => parseProxyLike({ tier: "gold" })).toThrow(
-      /^proxy: ✖ tier must be "shared" or "premium"\n {2}→ at tier$/,
-    );
+    expect(() => parseProxyLike({ tier: "shared" })).toThrow(/Unrecognized key: "tier"/);
+    expect(() => parseProxyLike({ type: "gold" })).toThrow(/Invalid option.*\n.*at type/);
     expect(() => parseProxyLike(42)).toThrow(/expected object, received number/);
     expect(() => parseProxyLike(null, "ProxyCycle")).toThrow(/^ProxyCycle: /);
     // its fields live on the prototype: it would pass as an empty selector
     expect(() => parseProxyLike(new URL("http://u:p@gate:7000"))).toThrow(
-      /plain selector object/,
+      /plain ProxyOptions object/,
     );
   });
 
@@ -149,7 +161,9 @@ describe("session start requests", () => {
     // dropping nulls before the parse would have taken the unknown key with them
     expect(() => parseOneTimeStartRequest({ proxi: null })).toThrow(/"proxi"/);
     expect(() => parseScrapeRequest({ url: "u", wiat: null })).toThrow(/"wiat"/);
-    expect(() => parseProxyLike({ tier: "shared", contry: null })).toThrow(/"contry"/);
+    expect(() => parseProxyLike({ type: "datacenter", contry: null })).toThrow(
+      /"contry"/,
+    );
   });
 
   test("a fingerprint the server handed back goes straight back in", () => {
@@ -177,8 +191,8 @@ describe("session start requests", () => {
     expect(() =>
       parseOneTimeStartRequest({ domain_routes: [{ domain: ["a"] }] }),
     ).toThrow(/domain_routes\[0\]\.proxy/);
-    expect(() => parseOneTimeStartRequest({ proxy: { tier: "gold" } })).toThrow(
-      /proxy\.tier/,
+    expect(() => parseOneTimeStartRequest({ proxy: { type: "gold" } })).toThrow(
+      /proxy\.type/,
     );
     expect(() => parseProfileStartRequest({ fingerprint: {} })).toThrow(
       /fingerprint applies to one-time sessions only/,

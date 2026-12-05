@@ -81,7 +81,7 @@ describe("session", () => {
     const session = { internal_uuid: "s1", ws_url: "ws://x" };
     const { client, requests } = testClient([ok(session), ok({ uuid: "p" })]);
     const managed = await client.session({
-      proxy: { tier: "shared", country: "us" },
+      proxy: { type: "datacenter", country: "us" },
     });
     expect(managed.internal_uuid).toBe("s1");
     expect(requests[0]?.path).toBe("/profiles/one_time");

@@ -117,7 +117,7 @@ describe("lease", () => {
     const p = await pool(r, {
       concurrency: 1,
       blockResources: ["image"],
-      proxy: { tier: "shared" },
+      proxy: { type: "datacenter" },
     });
     const first = await p.lease(async (browser) => {
       expect(browser).toBeInstanceOf(Browser);

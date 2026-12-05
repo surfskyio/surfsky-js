@@ -33,7 +33,7 @@ async function ensureProfiles(client: Surfsky): Promise<Map<string, string>> {
     const created = await client.profiles.create({
       title: PREFIX + name,
       fingerprint,
-      proxy: { country }, // premium if the account has it, else shared
+      proxy: { country }, // no type: the service chooses
       storage_options: { cookies: true, localstorage: true },
     });
     profiles.set(name, created.uuid);

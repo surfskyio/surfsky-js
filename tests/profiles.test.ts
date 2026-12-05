@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { BadRequestError, ValidationError } from "../src/errors.js";
-import { ProxyCycle } from "../src/proxy.js";
+import { ProxyCycle, ProxyRandom } from "../src/proxy.js";
+import type { ProxyLike, ProxyOptions } from "../src/types.js";
 import { ok, testClient } from "./helpers.js";
 
 const session = { internal_uuid: "s1", ws_url: "ws://x" };
@@ -42,13 +43,90 @@ describe("start", () => {
       client.profiles.startOneTime({ extensions: ["1", "2", "3", "4", "5", "6"] }),
     ).rejects.toThrow(/<=5 items/);
     await expect(
-      client.profiles.startOneTime({ proxy: { tier: "gold" } as never }),
-    ).rejects.toThrow(/tier must be "shared" or "premium".*\n.*proxy\.tier/);
+      client.profiles.startOneTime({ proxy: { type: "gold" } as never }),
+    ).rejects.toThrow(/Invalid option.*\n.*proxy\.type/);
     await expect(
       client.profiles.startOneTime({ proxy: () => 42 as never }),
     ).rejects.toThrow(ValidationError);
     expect(requests).toHaveLength(0);
   });
+
+  test.each<[ProxyLike, unknown]>([
+    [
+      { type: "datacenter", country: "DE" },
+      { tier: "shared", country: "DE" },
+    ],
+    [{ type: "datacenter" }, { tier: "shared" }],
+    [
+      { type: "datacenter", country: "DE", keep_ip: false },
+      { tier: "shared", country: "DE" },
+    ],
+    [
+      { type: "residential", country: "us", region: "il", city: "chicago" },
+      {
+        tier: "premium",
+        type: "residential",
+        country: "us",
+        region: "il",
+        city: "chicago",
+      },
+    ],
+    [
+      { type: "mobile", country: "us", asn: 7018 },
+      { tier: "premium", type: "mobile", country: "us", asn: 7018 },
+    ],
+    [
+      { type: "residential", pool: "westeurope" },
+      { tier: "premium", type: "residential", pool: "westeurope" },
+    ],
+    [{ country: "de" }, { country: "de" }],
+    [
+      { lat: 48.85, lon: 2.35 },
+      { lat: 48.85, lon: 2.35 },
+    ],
+    [
+      { type: "residential", session_minutes: 30 },
+      { tier: "premium", type: "residential", session_minutes: 30 },
+    ],
+    [
+      { type: "mobile", unique_ip: true },
+      { tier: "premium", type: "mobile", unique_ip: true },
+    ],
+    [
+      { type: "residential", keep_asn: true },
+      { tier: "premium", type: "residential", keep_asn: true },
+    ],
+    [
+      { type: "residential", keep_ip: false },
+      { tier: "premium", type: "residential", keep_ip: false },
+    ],
+    [
+      { country: "us", session_minutes: 10 },
+      { country: "us", session_minutes: 10 },
+    ],
+    ["socks5://u:p@h:1080", "socks5://u:p@h:1080"],
+  ])("a browser start sends %j in the start words", async (proxy, sent) => {
+    const { client, requests } = testClient([ok(session)]);
+    await client.profiles.startOneTime({ proxy });
+    expect(requests[0]?.body).toEqual({ proxy: sent });
+  });
+
+  test.each([ProxyCycle, ProxyRandom])(
+    "%o hands ProxyOptions objects to the start",
+    async (Source) => {
+      const { client, requests } = testClient([ok(session), ok(session)]);
+      await client.profiles.startOneTime({
+        proxy: new Source([{ type: "mobile", country: "fr" }]),
+      });
+      await client.profiles.start("p1", {
+        proxy: new Source([{ type: "datacenter", country: "fr" }]),
+      });
+      expect(requests.map((r) => r.body)).toEqual([
+        { proxy: { tier: "premium", type: "mobile", country: "fr" } },
+        { proxy: { tier: "shared", country: "fr" } },
+      ]);
+    },
+  );
 
   test("a profile start rejects one-time-only options", async () => {
     const { client, requests } = testClient([ok(session), ok(session)]);
@@ -88,13 +166,13 @@ test("create resolves the proxy and drops empty fields", async () => {
   await client.profiles.create({
     title: "t",
     fingerprint: { os: "mac", os_arch: "arm", noise: null, cpu: undefined }, // as get() returns it
-    proxy: { tier: "premium", country: "us" },
+    proxy: { type: "residential", country: "us", keep_ip: true },
     storage_options: { cookies: true },
   });
   expect(requests[0]?.body).toEqual({
     title: "t",
     fingerprint: { os: "mac", os_arch: "arm" },
-    proxy: { tier: "premium", country: "us" },
+    proxy: { tier: "premium", type: "residential", country: "us", keep_ip: true },
     storage_options: { cookies: true },
   });
 });
@@ -119,11 +197,17 @@ describe("update", () => {
   });
 
   test("resolves a proxy source and rejects a typo", async () => {
-    const { client, requests } = testClient([ok({ uuid: "p" }), ok({ uuid: "p" })]);
+    const { client, requests } = testClient([
+      ok({ uuid: "p" }),
+      ok({ uuid: "p" }),
+      ok({ uuid: "p" }),
+    ]);
     await client.profiles.update("p", { proxy: new ProxyCycle(["http://a"]) });
     expect(requests[0]?.body).toEqual({ proxy: "http://a" });
     await client.profiles.update("p", { proxy: () => null }); // a null pick clears it
     expect(requests[1]?.body).toEqual({ proxy: null });
+    await client.profiles.update("p", { proxy: { type: "datacenter", country: "us" } });
+    expect(requests[2]?.body).toEqual({ proxy: { tier: "shared", country: "us" } });
     await expect(client.profiles.update("p", { titel: "x" } as never)).rejects.toThrow(
       /titel/,
     );
@@ -299,9 +383,10 @@ test("client.scrape sends a proxy, retry and the browser choice", async () => {
   });
 });
 
-test("client.scrape sends the proxy location", async () => {
-  const { client, requests } = testClient([ok({}), ok({}), ok({})]);
+test("client.scrape sends the proxy as it is", async () => {
+  const { client, requests } = testClient([ok({}), ok({}), ok({}), ok({})]);
   const proxies = [
+    { type: "datacenter", country: "DE" },
     {
       type: "residential",
       country: "US",
@@ -318,12 +403,34 @@ test("client.scrape sends the proxy location", async () => {
   );
 });
 
-test("the scrape proxy takes no session proxy field", async () => {
+test("client.scrape leaves out a session option that is false", async () => {
+  const { client, requests } = testClient([ok({}), ok({})]);
+  const proxies: [ProxyOptions, unknown][] = [
+    [
+      { type: "datacenter", country: "DE", keep_ip: false },
+      { type: "datacenter", country: "DE" },
+    ],
+    [{ country: "DE", unique_ip: false, keep_asn: false }, { country: "DE" }],
+  ];
+  for (const [proxy] of proxies) await client.scrape("https://x", { proxy });
+  expect(requests.map((r) => r.body)).toEqual(
+    proxies.map(([, sent]) => ({ url: "https://x", proxy: sent })),
+  );
+});
+
+test.each([
+  { session_minutes: 10 },
+  { unique_ip: true },
+  { keep_asn: true },
+  { keep_ip: true },
+])("a scrape refuses the proxy session option %j", async (option) => {
   const { client, requests } = testClient([]);
+  const name = Object.keys(option)[0];
   await expect(
-    // @ts-expect-error the Scraping API takes no session_minutes
-    client.scrape("https://x", { proxy: { country: "US", session_minutes: 10 } }),
-  ).rejects.toThrow(/"session_minutes"/);
+    client.scrape("https://x", {
+      proxy: { type: "residential", country: "US", ...option },
+    }),
+  ).rejects.toThrow(`${name} applies to a browser start only`);
   expect(requests).toHaveLength(0);
 });
 

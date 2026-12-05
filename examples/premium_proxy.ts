@@ -1,5 +1,5 @@
 /**
- * Premium proxies: 100M+ residential and mobile IPs, checked before use.
+ * Residential and mobile proxies: 100M+ IPs, checked before use.
  *
  * Targeting is by country, region, city or ASN, by coordinates, or a regional
  * pool. `session_minutes`, `keep_ip`, `unique_ip` and `keep_asn` set how long
@@ -9,7 +9,7 @@
  *     bun run examples/premium_proxy.ts
  */
 
-import type { PremiumProxy } from "surfsky";
+import type { ProxyOptions } from "surfsky";
 import { Surfsky } from "surfsky";
 
 const COUNTRY = "us";
@@ -20,12 +20,11 @@ await using client = new Surfsky();
 // const regions = await client.proxies.regions(COUNTRY);
 const cities = await client.proxies.cities(COUNTRY, REGION);
 
-const proxy: PremiumProxy = {
-  tier: "premium",
+const proxy: ProxyOptions = {
+  type: "residential", // or mobile
   country: COUNTRY,
   region: REGION,
   city: cities[0]?.code,
-  type: "residential", // residential or mobile
   session_minutes: 10,
   keep_ip: true,
 };

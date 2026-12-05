@@ -45,7 +45,7 @@ snake_case: `wait_for`, `only_main_content`, `actions`, `new_browser`. The
 
 ```ts
 await using browser = await client.browser({
-  proxy: { tier: "premium", country: "us" },
+  proxy: { type: "datacenter", country: "DE" },
 });
 await browser.goto("https://example.com");
 await browser.click("a");
@@ -98,21 +98,34 @@ Puppeteer sends `Runtime.enable`, which a site can detect. Selenium needs
 
 ## Profiles and proxies
 
+`proxy` is a `ProxyOptions` object or your own proxy URL. The same object goes
+to a browser and to a scrape:
+
+```ts
+import type { ProxyOptions } from "surfsky";
+
+const proxy: ProxyOptions = { type: "datacenter", country: "DE" };
+await using browser = await client.browser({ proxy });
+const page = await client.scrape("https://example.com", { proxy });
+```
+
+`type` is `datacenter`, `residential` or `mobile`; left out, the service chooses.
+A datacenter proxy takes `country` only. Residential and mobile also take
+`region`, `city` and `asn`, or `pool`, or `lat` with `lon`, and for a browser,
+`session_minutes`, `unique_ip`, `keep_asn` and `keep_ip`. `client.proxies` lists
+locations and quota.
+
 A profile keeps its fingerprint, proxy and cookies between sessions:
 
 ```ts
 const profile = await client.profiles.create({
   title: "account-1",
   fingerprint: { os: "win", os_arch: "x86", os_version: "11" },
-  proxy: { tier: "premium", country: "us" },
+  proxy: { type: "residential", country: "us" },
 });
 await using saved = await client.browser({ profileUuid: profile.uuid });
 await saved.goto("https://example.com/login");
 ```
-
-`proxy` is `{ tier: "premium", ... }` (residential or mobile, targeted by
-`country`, `region`, `city`), `{ tier: "shared" }` (for testing) or your own
-proxy URL. `client.proxies` lists locations and quota.
 
 SDK options are camelCase (`profileUuid`). API fields keep snake_case
 (`internal_uuid`, `os_arch`, `storage_options`).
