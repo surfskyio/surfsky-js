@@ -86,7 +86,7 @@ describe("session", () => {
     expect(managed.internal_uuid).toBe("s1");
     expect(requests[0]?.path).toBe("/profiles/one_time");
     expect(requests[0]?.body).toEqual({
-      proxy: { tier: "shared", country: "us" },
+      proxy: { type: "datacenter", country: "us" },
     });
     await managed.stop();
     await managed[Symbol.asyncDispose]();

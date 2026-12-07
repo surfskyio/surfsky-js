@@ -225,7 +225,7 @@ is accepted.
 | Namespace | Methods |
 | --- | --- |
 | `client.profiles` | `startOneTime(options)`, `start(uuid, options)`, `stop(session)`, `stopAll()`, `listActive()`, `create({ title, fingerprint, description, proxy, cookies, storage_options })`, `get(uuid)`, `update(uuid, fields)`, `delete(uuid)`, `deleteMany(uuids)`, `listPage({ page, page_len, ordering })`, `iterAll({ page_len, ordering })`, `exportCookies(uuid, { export_format })`, `importCookies(uuid, cookies)`, `scrape(session, url, options)` |
-| `client.proxies` | `countries()`, `regions(country)`, `cities(country, region)`, `quota()`, `premiumStats()`, `sharedCountries()`, `sharedQuota()`, `sharedStats()`. `quota()` and `premiumStats()` count residential and mobile traffic, the `shared*` ones datacenter; the first four need residential and mobile proxies on the account. |
+| `client.proxies` | `countries(type)` (`residential` by default, or `datacenter`), `regions(country)`, `cities(country, region)`, `traffic()`. `traffic()` returns `{ datacenter, residential }`: datacenter has the limit, bytes used and remaining (`-1` is unlimited), `reset_time` and the last `24h`, `7d` and `30d`; residential, which counts mobile traffic in, has the three windows. A kind the plan lacks is `null`. |
 | `client.fingerprints` | `renderers(os, osArch)`, `screens(os, osArch)`, `deviceModels({ os, os_arch, os_version, device_type })` |
 | `client.extensions` | `upload(file, name)` (path, bytes or Blob, zip up to 100 MB), `listAll()`, `get(uuid)`, `update(uuid, { name })`, `delete(uuid)` |
 | `client.account` | `browserLimits()`, `maxBrowsers()` |
@@ -235,7 +235,10 @@ is accepted.
 All subclasses of `SurfskyError`. `ValidationError` for a request that failed
 validation before it was sent (`issues` lists the fields). HTTP: `APIError`
 subclasses named after the status (`NotFoundError`, `RateLimitError`, ...) with
-`statusCode`, `code`, `body`, `requestId`, `retryAfter` (ms). Browser:
+`statusCode`, `code`, `body`, `requestId`, `retryAfter` (ms). Three name the proxy
+cause: `ProxyTypeUnavailableError` (403, the plan has no proxies of that type),
+`ProxyCountryUnavailableError` (400, none in that country) and `TrafficLimitError`
+(429, traffic limit reached, never retried). Browser:
 `CDPError`, `BrowserTimeoutError`, `PageClosedError`. Idempotent requests retry
 on 429, 5xx and connection errors. POST and PATCH retry on a 429 or a failure
 that proves the request never left (a refused connection, a DNS error), so a

@@ -3,33 +3,27 @@ import { ok, testClient } from "./helpers.js";
 
 describe("proxies", () => {
   test("paths and parsing", async () => {
+    const datacenter = { limit_gb: -1, used_bytes: 5, "24h": { bytes: 5, gb: 0 } };
     const { client, requests } = testClient([
       ok([{ code: "us" }]),
+      ok([{ code: "de", name: "DE" }]),
       ok([{ code: "ca" }]),
       ok(null),
-      ok({ remaining_gb: 1 }),
-      ok({ "24h": { bytes: 1 } }),
-      ok(["us"]),
-      ok({ limit_gb: -1 }),
-      ok({}),
+      ok({ datacenter, residential: null }),
     ]);
     expect(await client.proxies.countries()).toEqual([{ code: "us" }]);
+    expect(await client.proxies.countries("datacenter")).toEqual([
+      { code: "de", name: "DE" },
+    ]);
     expect(await client.proxies.regions("US/CA")).toEqual([{ code: "ca" }]);
     expect(await client.proxies.cities("us", "ca")).toEqual([]);
-    expect(await client.proxies.quota()).toEqual({ remaining_gb: 1 });
-    expect((await client.proxies.premiumStats())["24h"]).toEqual({ bytes: 1 });
-    expect(await client.proxies.sharedCountries()).toEqual(["us"]);
-    expect(await client.proxies.sharedQuota()).toEqual({ limit_gb: -1 });
-    expect(await client.proxies.sharedStats()).toEqual({});
+    expect(await client.proxies.traffic()).toEqual({ datacenter, residential: null });
     expect(requests.map((r) => r.path)).toEqual([
-      "/proxies/countries",
+      "/proxies/countries?type=residential",
+      "/proxies/countries?type=datacenter",
       "/proxies/regions/US%2FCA",
       "/proxies/cities/us/ca",
-      "/proxies/quota",
-      "/proxies/premium/stats",
-      "/proxies/shared/countries",
-      "/proxies/shared/quota",
-      "/proxies/shared/stats",
+      "/proxies/traffic",
     ]);
   });
 });

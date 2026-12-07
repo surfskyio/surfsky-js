@@ -10,10 +10,11 @@ import {
   MonthlySessionLimitError,
   NotFoundError,
   PaymentRequiredError,
-  PremiumTrafficLimitError,
+  ProxyCountryUnavailableError,
+  ProxyTypeUnavailableError,
   RateLimitError,
   ServerError,
-  SharedTrafficLimitError,
+  TrafficLimitError,
 } from "./errors.js";
 import { isRecord } from "./types.js";
 
@@ -34,15 +35,25 @@ export const STATUS_ERRORS: Record<number, APIErrorClass> = {
 };
 
 // 429s with these codes are exhausted quotas, not rate limits: never retried
-export const QUOTA_ERRORS: Record<string, APIErrorClass> = {
-  shared_traffic_limit_reached: SharedTrafficLimitError,
-  premium_traffic_limit_reached: PremiumTrafficLimitError,
-  monthly_session_limit_reached: MonthlySessionLimitError,
-};
+const QUOTA_ERRORS = new Map<string, APIErrorClass>([
+  ["traffic_limit_reached", TrafficLimitError],
+  ["shared_traffic_limit_reached", TrafficLimitError],
+  ["premium_traffic_limit_reached", TrafficLimitError],
+  ["monthly_session_limit_reached", MonthlySessionLimitError],
+]);
+// the old codes go in the server's second release
+export const CODE_ERRORS = new Map<string, APIErrorClass>([
+  ...QUOTA_ERRORS,
+  ["proxy_type_unavailable", ProxyTypeUnavailableError],
+  ["shared_pool_unavailable", ProxyTypeUnavailableError],
+  ["premium_pool_unavailable", ProxyTypeUnavailableError],
+  ["proxy_country_unavailable", ProxyCountryUnavailableError],
+  ["shared_pool_country_unavailable", ProxyCountryUnavailableError],
+]);
 // The plan's parallel-browser cap: a 429 the pool treats as backpressure
 export const PLAN_FULL = "parallel_browsers_limit_reached";
 export const NO_RETRY_CODES: ReadonlySet<string> = new Set([
-  ...Object.keys(QUOTA_ERRORS),
+  ...QUOTA_ERRORS.keys(),
   PLAN_FULL,
 ]);
 
@@ -350,11 +361,9 @@ export function apiError(
     STATUS_ERRORS[status] ?? (status >= 500 ? ServerError : APIError);
   let retryAfter: number | undefined;
   if (status === 422 && tokenRejected(body)) error = AuthenticationError;
-  if (status === 429) {
-    const code = isRecord(body) && typeof body.code === "string" ? body.code : "";
-    error = QUOTA_ERRORS[code] ?? RateLimitError;
-    if (error === RateLimitError) retryAfter = retryAfterMs(response);
-  }
+  const code = isRecord(body) && typeof body.code === "string" ? body.code : "";
+  error = CODE_ERRORS.get(code) ?? error;
+  if (error === RateLimitError) retryAfter = retryAfterMs(response);
   return new error(message, {
     statusCode: status,
     body,

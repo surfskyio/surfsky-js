@@ -113,7 +113,7 @@ const page = await client.scrape("https://example.com", { proxy });
 A datacenter proxy takes `country` only. Residential and mobile also take
 `region`, `city` and `asn`, or `pool`, or `lat` with `lon`, and for a browser,
 `session_minutes`, `unique_ip`, `keep_asn` and `keep_ip`. `client.proxies` lists
-locations and quota.
+locations and reports traffic.
 
 A profile keeps its fingerprint, proxy and cookies between sessions:
 
@@ -185,13 +185,15 @@ try {
 | `ConfigurationError` | missing token or base URL |
 | `ValidationError` | bad options, before the request is sent |
 | `BadRequestError` | 400, 422; a failed scrape, `code` names the cause |
+| `ProxyCountryUnavailableError` | 400, no proxy in that country |
 | `AuthenticationError` | 401 |
 | `PaymentRequiredError` | 402 |
 | `ForbiddenError` | 403 |
+| `ProxyTypeUnavailableError` | 403, the plan has no proxies of that type |
 | `NotFoundError` | 404 |
 | `ConflictError` | 409 |
 | `RateLimitError` | 429 |
-| `SharedTrafficLimitError`, `PremiumTrafficLimitError`, `MonthlySessionLimitError` | 429, quota used up |
+| `TrafficLimitError`, `MonthlySessionLimitError` | 429, quota used up |
 | `ServerError` | 5xx |
 | `APIConnectionError`, `APITimeoutError` | no response |
 | `CDPError`, `BrowserTimeoutError`, `PageClosedError` | browser commands and waits |

@@ -5,10 +5,13 @@ import {
   APITimeoutError,
   AuthenticationError,
   BadRequestError,
+  ForbiddenError,
   NotFoundError,
+  ProxyCountryUnavailableError,
+  ProxyTypeUnavailableError,
   RateLimitError,
   ServerError,
-  SharedTrafficLimitError,
+  TrafficLimitError,
 } from "../src/errors.js";
 import type { Logger, SendOptions, Spec } from "../src/transport.js";
 import {
@@ -111,6 +114,7 @@ describe("retries", () => {
 
   test("quota and plan-full 429s never retry", async () => {
     for (const code of [
+      "traffic_limit_reached",
       "shared_traffic_limit_reached",
       "parallel_browsers_limit_reached",
     ]) {
@@ -124,12 +128,30 @@ describe("retries", () => {
       expect(err.code).toBe(code);
       expect(f.requests).toHaveLength(1);
     }
-    const f = fakeFetch([
-      { status: 429, json: { code: "shared_traffic_limit_reached" } },
-    ]);
-    await expect(call(active, options(f.fetch))).rejects.toBeInstanceOf(
-      SharedTrafficLimitError,
-    );
+  });
+
+  // the server's second release renames the codes; both sets raise one class
+  test.each([
+    [403, "proxy_type_unavailable", ProxyTypeUnavailableError, ForbiddenError],
+    [403, "shared_pool_unavailable", ProxyTypeUnavailableError, ForbiddenError],
+    [403, "premium_pool_unavailable", ProxyTypeUnavailableError, ForbiddenError],
+    [400, "proxy_country_unavailable", ProxyCountryUnavailableError, BadRequestError],
+    [
+      400,
+      "shared_pool_country_unavailable",
+      ProxyCountryUnavailableError,
+      BadRequestError,
+    ],
+    [429, "traffic_limit_reached", TrafficLimitError, APIError],
+    [429, "shared_traffic_limit_reached", TrafficLimitError, APIError],
+    [429, "premium_traffic_limit_reached", TrafficLimitError, APIError],
+  ])("%i %s raises its class", async (status, code, error, base) => {
+    const f = fakeFetch([{ status, json: { success: false, msg: "no", code } }]);
+    const err = await call(active, options(f.fetch)).catch((e) => e);
+    expect(err).toBeInstanceOf(error);
+    expect(err).toBeInstanceOf(base);
+    expect(err).not.toBeInstanceOf(RateLimitError);
+    expect(err.code).toBe(code);
   });
 
   test("POST retries on 429 but not on 500", async () => {

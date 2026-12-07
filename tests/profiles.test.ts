@@ -51,64 +51,20 @@ describe("start", () => {
     expect(requests).toHaveLength(0);
   });
 
-  test.each<[ProxyLike, unknown]>([
-    [
-      { type: "datacenter", country: "DE" },
-      { tier: "shared", country: "DE" },
-    ],
-    [{ type: "datacenter" }, { tier: "shared" }],
-    [
-      { type: "datacenter", country: "DE", keep_ip: false },
-      { tier: "shared", country: "DE" },
-    ],
-    [
-      { type: "residential", country: "us", region: "il", city: "chicago" },
-      {
-        tier: "premium",
-        type: "residential",
-        country: "us",
-        region: "il",
-        city: "chicago",
-      },
-    ],
-    [
-      { type: "mobile", country: "us", asn: 7018 },
-      { tier: "premium", type: "mobile", country: "us", asn: 7018 },
-    ],
-    [
-      { type: "residential", pool: "westeurope" },
-      { tier: "premium", type: "residential", pool: "westeurope" },
-    ],
-    [{ country: "de" }, { country: "de" }],
-    [
-      { lat: 48.85, lon: 2.35 },
-      { lat: 48.85, lon: 2.35 },
-    ],
-    [
-      { type: "residential", session_minutes: 30 },
-      { tier: "premium", type: "residential", session_minutes: 30 },
-    ],
-    [
-      { type: "mobile", unique_ip: true },
-      { tier: "premium", type: "mobile", unique_ip: true },
-    ],
-    [
-      { type: "residential", keep_asn: true },
-      { tier: "premium", type: "residential", keep_asn: true },
-    ],
-    [
-      { type: "residential", keep_ip: false },
-      { tier: "premium", type: "residential", keep_ip: false },
-    ],
-    [
-      { country: "us", session_minutes: 10 },
-      { country: "us", session_minutes: 10 },
-    ],
-    ["socks5://u:p@h:1080", "socks5://u:p@h:1080"],
-  ])("a browser start sends %j in the start words", async (proxy, sent) => {
+  test.each<ProxyLike>([
+    { type: "datacenter", country: "DE" },
+    { type: "datacenter", country: "DE", keep_ip: false },
+    { type: "residential", country: "us", region: "il", city: "chicago" },
+    { type: "mobile", country: "us", asn: 7018 },
+    { type: "residential", pool: "westeurope" },
+    { country: "de" },
+    { type: "mobile", unique_ip: true },
+    { country: "us", session_minutes: 10 },
+    "socks5://u:p@h:1080",
+  ])("a browser start sends %j as written", async (proxy) => {
     const { client, requests } = testClient([ok(session)]);
     await client.profiles.startOneTime({ proxy });
-    expect(requests[0]?.body).toEqual({ proxy: sent });
+    expect(requests[0]?.body).toEqual({ proxy });
   });
 
   test.each([ProxyCycle, ProxyRandom])(
@@ -122,8 +78,8 @@ describe("start", () => {
         proxy: new Source([{ type: "datacenter", country: "fr" }]),
       });
       expect(requests.map((r) => r.body)).toEqual([
-        { proxy: { tier: "premium", type: "mobile", country: "fr" } },
-        { proxy: { tier: "shared", country: "fr" } },
+        { proxy: { type: "mobile", country: "fr" } },
+        { proxy: { type: "datacenter", country: "fr" } },
       ]);
     },
   );
@@ -172,7 +128,7 @@ test("create resolves the proxy and drops empty fields", async () => {
   expect(requests[0]?.body).toEqual({
     title: "t",
     fingerprint: { os: "mac", os_arch: "arm" },
-    proxy: { tier: "premium", type: "residential", country: "us", keep_ip: true },
+    proxy: { type: "residential", country: "us", keep_ip: true },
     storage_options: { cookies: true },
   });
 });
@@ -207,7 +163,7 @@ describe("update", () => {
     await client.profiles.update("p", { proxy: () => null }); // a null pick clears it
     expect(requests[1]?.body).toEqual({ proxy: null });
     await client.profiles.update("p", { proxy: { type: "datacenter", country: "us" } });
-    expect(requests[2]?.body).toEqual({ proxy: { tier: "shared", country: "us" } });
+    expect(requests[2]?.body).toEqual({ proxy: { type: "datacenter", country: "us" } });
     await expect(client.profiles.update("p", { titel: "x" } as never)).rejects.toThrow(
       /titel/,
     );

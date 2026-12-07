@@ -6,7 +6,7 @@
  * the IP lasts and when it may change.
  *
  *     export SURFSKY_API_TOKEN=... SURFSKY_API_BASE_URL=...
- *     bun run examples/premium_proxy.ts
+ *     bun run examples/residential_proxy.ts
  */
 
 import type { ProxyOptions } from "surfsky";

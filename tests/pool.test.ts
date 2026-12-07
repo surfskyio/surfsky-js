@@ -128,7 +128,7 @@ describe("lease", () => {
       return browser;
     });
     expect(r.starts()).toHaveLength(1);
-    expect(r.starts()[0]?.body).toEqual({ proxy: { tier: "shared" } });
+    expect(r.starts()[0]?.body).toEqual({ proxy: { type: "datacenter" } });
     const second = await p.lease(async (browser) => browser);
     expect(second).toBe(first);
     expect(second.useCount).toBe(2);

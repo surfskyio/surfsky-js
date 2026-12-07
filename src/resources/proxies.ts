@@ -4,16 +4,15 @@ import { ref } from "../transport.js";
 import type {
   ProxyCity,
   ProxyCountry,
-  ProxyQuota,
   ProxyRegion,
-  SharedProxyQuota,
-  TrafficStats,
+  ProxyTraffic,
+  ProxyType,
 } from "../types.js";
 
 const list = (data: unknown): any => data ?? [];
 
-export function countriesSpec(): Spec<ProxyCountry[]> {
-  return { method: "GET", path: "/proxies/countries", parse: list };
+export function countriesSpec(type: Exclude<ProxyType, "mobile">): Spec<ProxyCountry[]> {
+  return { method: "GET", path: "/proxies/countries", params: { type }, parse: list };
 }
 
 export function regionsSpec(country: string): Spec<ProxyRegion[]> {
@@ -32,24 +31,8 @@ export function citiesSpec(country: string, region: string): Spec<ProxyCity[]> {
   };
 }
 
-export function quotaSpec(): Spec<ProxyQuota> {
-  return { method: "GET", path: "/proxies/quota" };
-}
-
-export function premiumStatsSpec(): Spec<TrafficStats> {
-  return { method: "GET", path: "/proxies/premium/stats" };
-}
-
-export function sharedCountriesSpec(): Spec<string[]> {
-  return { method: "GET", path: "/proxies/shared/countries", parse: list };
-}
-
-export function sharedQuotaSpec(): Spec<SharedProxyQuota> {
-  return { method: "GET", path: "/proxies/shared/quota" };
-}
-
-export function sharedStatsSpec(): Spec<TrafficStats> {
-  return { method: "GET", path: "/proxies/shared/stats" };
+export function trafficSpec(): Spec<ProxyTraffic> {
+  return { method: "GET", path: "/proxies/traffic" };
 }
 
 export class Proxies {
@@ -59,8 +42,10 @@ export class Proxies {
     this.client = client;
   }
 
-  async countries(): Promise<ProxyCountry[]> {
-    return this.client.call(countriesSpec());
+  async countries(
+    type: Exclude<ProxyType, "mobile"> = "residential",
+  ): Promise<ProxyCountry[]> {
+    return this.client.call(countriesSpec(type));
   }
 
   async regions(country: string): Promise<ProxyRegion[]> {
@@ -71,23 +56,8 @@ export class Proxies {
     return this.client.call(citiesSpec(country, region));
   }
 
-  async quota(): Promise<ProxyQuota> {
-    return this.client.call(quotaSpec());
-  }
-
-  async premiumStats(): Promise<TrafficStats> {
-    return this.client.call(premiumStatsSpec());
-  }
-
-  async sharedCountries(): Promise<string[]> {
-    return this.client.call(sharedCountriesSpec());
-  }
-
-  async sharedQuota(): Promise<SharedProxyQuota> {
-    return this.client.call(sharedQuotaSpec());
-  }
-
-  async sharedStats(): Promise<TrafficStats> {
-    return this.client.call(sharedStatsSpec());
+  /** A kind the plan does not have is `null`. */
+  async traffic(): Promise<ProxyTraffic> {
+    return this.client.call(trafficSpec());
   }
 }

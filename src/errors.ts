@@ -89,11 +89,14 @@ export class ConflictError extends APIError {}
 /** 429. `retryAfter` is the server's hint in ms. */
 export class RateLimitError extends APIError {}
 
-/** 429 with `shared_traffic_limit_reached`. */
-export class SharedTrafficLimitError extends APIError {}
+/** 403: the plan has no proxies of the type asked for. */
+export class ProxyTypeUnavailableError extends ForbiddenError {}
 
-/** 429 with `premium_traffic_limit_reached`. */
-export class PremiumTrafficLimitError extends APIError {}
+/** 400: no proxy of the type asked for in the country. */
+export class ProxyCountryUnavailableError extends BadRequestError {}
+
+/** 429: the proxy traffic limit is reached. */
+export class TrafficLimitError extends APIError {}
 
 /** 429 with `monthly_session_limit_reached`. */
 export class MonthlySessionLimitError extends APIError {}

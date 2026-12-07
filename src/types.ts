@@ -566,21 +566,6 @@ export interface ProxyCity {
   country_code?: string | null;
 }
 
-export interface ProxyQuota {
-  remaining_bytes?: number | null;
-  remaining_gb?: number | null;
-}
-
-/** `-1` means unlimited. */
-export interface SharedProxyQuota {
-  limit_gb?: number | null;
-  limit_bytes?: number | null;
-  used_bytes?: number | null;
-  remaining_bytes?: number | null;
-  remaining_gb?: number | null;
-  reset_time?: number | null;
-}
-
 export interface TrafficVolume {
   bytes?: number | null;
   gb?: number | null;
@@ -590,6 +575,22 @@ export interface TrafficStats {
   "24h"?: TrafficVolume | null;
   "7d"?: TrafficVolume | null;
   "30d"?: TrafficVolume | null;
+}
+
+/** `-1` in the limit and remaining fields means unlimited. */
+export interface DatacenterTraffic extends TrafficStats {
+  limit_gb?: number | null;
+  limit_bytes?: number | null;
+  used_bytes?: number | null;
+  remaining_bytes?: number | null;
+  remaining_gb?: number | null;
+  reset_time?: number | null;
+}
+
+/** Residential traffic counts mobile in; what remains of it is the balance. */
+export interface ProxyTraffic {
+  datacenter: DatacenterTraffic | null;
+  residential: TrafficStats | null;
 }
 
 export interface Renderer {
