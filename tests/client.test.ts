@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { connection, Surfsky } from "../src/client.js";
 import { ConfigurationError } from "../src/errors.js";
 import { FakeChrome } from "./fakeChrome.js";
@@ -7,6 +7,7 @@ import { fakeFetch, ok, settle, testClient } from "./helpers.js";
 const saved = { ...process.env };
 afterEach(() => {
   process.env = { ...saved };
+  vi.useRealTimers();
 });
 
 describe("connection", () => {
@@ -98,6 +99,41 @@ describe("session", () => {
     expect(r2[0]?.path).toBe("/profiles/p1/start");
     expect(r2[0]?.body).toEqual({ extensions: ["e"] });
     void s2;
+  });
+
+  test("keepAlive pings at a third of the idle timeout until stop", async () => {
+    vi.useFakeTimers();
+    const { client, requests } = testClient(
+      [ok({ internal_uuid: "s1", ws_url: "ws://x" }), ok(null)],
+      {},
+      { "GET /proxy/s1/json/version": () => ({ json: {} }) },
+    );
+    const managed = await client.session({
+      keepAlive: true,
+      browser_settings: { inactive_kill_timeout: 300 },
+    });
+    expect(requests[0]?.body).toEqual({
+      browser_settings: { inactive_kill_timeout: 300 },
+    });
+    await vi.advanceTimersByTimeAsync(99_000);
+    expect(requests).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(101_000);
+    expect(requests.filter((r) => r.method === "GET")).toHaveLength(2);
+    await managed.stop();
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(requests.filter((r) => r.method === "GET")).toHaveLength(2);
+  });
+
+  test("keepAlive ends once the session is gone", async () => {
+    vi.useFakeTimers();
+    const { client, requests } = testClient(
+      [ok({ internal_uuid: "s1", ws_url: "ws://x" })],
+      {},
+      { "GET /proxy/s1/json/version": () => ({ status: 404 }) },
+    );
+    await client.session({ keepAlive: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(requests.filter((r) => r.method === "GET")).toHaveLength(1);
   });
 
   test("a failed stop is logged, not thrown", async () => {

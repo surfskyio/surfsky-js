@@ -15,7 +15,7 @@ import type { ScrapeOptions, SessionOptions } from "./resources/profiles.js";
 import { Profiles, scrapeSpec, stopSession } from "./resources/profiles.js";
 import { Proxies } from "./resources/proxies.js";
 import type { Logger, Params, Spec } from "./transport.js";
-import { AUTH_HEADER, makeLogger, result, send } from "./transport.js";
+import { AUTH_HEADER, makeLogger, ref, result, send } from "./transport.js";
 import type { ScrapeResult, Session } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -49,6 +49,7 @@ export interface SessionStartOptions extends SessionOptions {
   /** A saved profile to start; a one-time session when absent. */
   profileUuid?: string;
   signal?: AbortSignal;
+  keepAlive?: boolean;
 }
 
 export interface BrowserStartOptions extends SessionStartOptions {
@@ -173,14 +174,34 @@ export class Surfsky implements AsyncDisposable {
 
   /** Start a session; `stop()` it (or `await using`) so it does not keep billing. */
   async session(options: SessionStartOptions = {}): Promise<ManagedSession> {
-    const { profileUuid, signal, ...rest } = options;
+    const { profileUuid, signal, keepAlive, ...rest } = options;
     signal?.throwIfAborted();
     const session =
       profileUuid === undefined
         ? await this.profiles.startOneTime(rest)
         : await this.profiles.start(profileUuid, rest);
+    let ping: ReturnType<typeof setInterval> | undefined;
+    if (keepAlive) {
+      const fast = this.withOptions({ timeout: 8_000, maxRetries: 0 });
+      const interval = ((rest.browser_settings?.inactive_kill_timeout ?? 30) * 1000) / 3;
+      ping = setInterval(async () => {
+        try {
+          const response = await fast.request(
+            "GET",
+            `/proxy/${ref(session.internal_uuid)}/json/version`,
+          );
+          if (response.status === 404) clearInterval(ping); // the session is gone
+        } catch (err) {
+          this.logger.warn(
+            `keep-alive failed for session ${session.internal_uuid}: ${String(err)}`,
+          );
+        }
+      }, interval);
+      ping.unref();
+    }
     let stopping: Promise<void> | undefined;
     const stop = (): Promise<void> => {
+      clearInterval(ping);
       stopping ??= stopSession(this, session.internal_uuid);
       return stopping;
     };

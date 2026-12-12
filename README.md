@@ -61,6 +61,12 @@ with `browser_settings: { inactive_kill_timeout: 600 }` (seconds, up to 3600).
 `client.profiles.listActive()` shows what is still running and
 `client.profiles.stopAll()` stops it.
 
+For a long run with quiet stretches, or one that must outlive a dropped CDP
+connection, pass `keepAlive: true` to `client.session()` or `client.browser()`.
+The SDK then pings the session over REST until it stops, so the session stays
+up while your process runs and stops by the timeout once it dies. Reconnect to
+the same `ws_url` after a drop.
+
 `await browser.passChallenge()` after a navigation gets the page past a challenge
 page and returns `{ status, antibot, reason, costUsd }`; on any other page it
 solves nothing and `status` is `none`.

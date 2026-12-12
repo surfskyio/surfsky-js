@@ -11,7 +11,7 @@ milliseconds, default 30 000, and throw `BrowserTimeoutError`.
 | Method | Description |
 | --- | --- |
 | `scrape(url, options)` | One page through the Scraping API (`POST /scrape`): no session to start or stop. Returns `ScrapeResult`. |
-| `session({ profileUuid, signal, ...options })` | Start a session. Returns the `Session` (`internal_uuid`, `ws_url`) with `stop()` and `await using` support. An abort of `signal` stops the session the start created. |
+| `session({ profileUuid, signal, keepAlive, ...options })`| Start a session. Returns the `Session` (`internal_uuid`, `ws_url`) with `stop()` and `await using` support. An abort of `signal` stops the session the start created. `keepAlive: true` pings it so the idle timeout does not stop it before `stop()`; `browser()` takes it too.|
 | `browser({ profileUuid, blockResources, blockUrls, connectTimeout, commandTimeout, signal, ...options })` | Start a session and connect a `Browser`. `close()` stops both, and so does an abort of `signal`. |
 | `browsers({ concurrency: "auto", blockResources, blockUrls, ...options })` | An open `BrowserPool`. `close()` stops every browser. |
 | `map(handler, items, { signal, ...poolOptions })` | `browsers()` and `pool.map()` in one call. |
