@@ -339,6 +339,24 @@ test("client.scrape sends a proxy, retry and the browser choice", async () => {
   });
 });
 
+test("client.scrape with keep_browser returns the session of its browser", async () => {
+  const kept = { internal_uuid: "s9", ws_url: "wss://x/proxy/s9" };
+  const { client, requests } = testClient([ok({ status: 200, session: kept })]);
+  const got = await client.scrape("https://x", {
+    keep_browser: true,
+    inactive_kill_timeout: 300,
+  });
+  expect(got.session).toEqual(kept);
+  expect(requests[0]?.body).toEqual({
+    url: "https://x",
+    keep_browser: true,
+    inactive_kill_timeout: 300,
+  });
+  await expect(
+    client.scrape("https://x", { keep_browser: true, inactive_kill_timeout: 0 }),
+  ).rejects.toThrow(ValidationError);
+});
+
 test("client.scrape sends the proxy as it is", async () => {
   const { client, requests } = testClient([ok({}), ok({}), ok({}), ok({})]);
   const proxies = [
@@ -398,6 +416,7 @@ test("cookies go only to a scrape in your own session", async () => {
     { proxy: { type: "mobile" } },
     { retry: false },
     { new_browser: true },
+    { keep_browser: true },
   ];
   for (const option of scrapingApiOnly) {
     await expect(

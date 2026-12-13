@@ -67,9 +67,15 @@ solve; `[]` blocks nothing). The server gives a scrape 120 seconds.
 it, and also takes `proxy` (the object a session takes, without `session_minutes`,
 `unique_ip`, `keep_asn` and `keep_ip`; `country` is two letters; a location beyond `country` is
 served on `residential` or `mobile` only; left out, the service chooses), `retry` (default `true`;
-`false` gives the scrape one try) and `new_browser` (default `false`; `true` runs it in a
-browser of its own). `client.profiles.scrape` takes `cookies` instead, set before
-navigation.
+`false` gives the scrape one try), `new_browser` (default `false`; `true` runs it in a
+browser of its own) and `keep_browser` (default `false`; `true` runs it in a browser of its
+own too and returns that browser as a session in `result.session`, the page open in it.
+Connect with `new Browser(result.session)` and its `connect()`, and stop it with
+`client.profiles.stop(result.session)`: it bills as any session until then.
+`inactive_kill_timeout` is the seconds it may stay idle (default 30). The page loads as any
+scrape's: pass `block_resources: []` to work in a page that has its images and fonts. A
+scrape that throws kept no session). `client.profiles.scrape` takes `cookies` instead, set
+before navigation.
 
 `ScrapeResult` has `url`, `final_url`, `status`, `status_text`, `title`, `content_type`,
 `metadata` (`description`, `language`, `canonical_url`, `og_*`), and a field per requested

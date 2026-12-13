@@ -353,6 +353,10 @@ const scrapeRequest = scrapeBase.extend({
   retry: z.boolean().optional(),
   /** Default false; true runs the scrape in a browser started for it. */
   new_browser: z.boolean().optional(),
+  /** Default false; true does the same and returns that browser in `session`. */
+  keep_browser: z.boolean().optional(),
+  /** Seconds the session `keep_browser` returns may stay idle. Default 30. */
+  inactive_kill_timeout: z.number().int().min(1).max(3600).optional(),
 });
 
 const profileScrapeRequest = scrapeBase.extend({
@@ -520,17 +524,14 @@ export interface ScrapeResult {
   title?: string | null;
   content_type?: string | null;
   metadata?: ScrapeMetadata | null;
-  /** The last challenge page, block page or page captcha the scrape found. */
   challenge?: ScrapeChallenge | null;
-  /** The proxy that served `client.scrape`: its kind and the location asked for. */
   proxy?: ScrapeResultProxy | null;
+  session?: Session | null;
   cookies?: Cookie[] | null;
-  /** The `html` format: cleaned HTML. */
   content?: string | null;
   raw_html?: string | null;
   markdown?: string | null;
   links?: string[] | null;
-  /** base64 PNG or JPEG */
   screenshot?: string | null;
 }
 
