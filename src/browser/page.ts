@@ -44,6 +44,13 @@ const INNER_TEXT = "function () { return this.innerText }";
 
 const IS_FOCUSED = "function () { return this.getRootNode().activeElement === this }";
 
+const CARET_TO_END = "() => getSelection().modify('move', 'forward', 'documentboundary')";
+
+const SELECT_FIELD = `() => {
+  getSelection().modify('move', 'backward', 'documentboundary');
+  getSelection().modify('extend', 'forward', 'documentboundary');
+}`;
+
 const MATCHES =
   "function (s) { return this.nodeType === 1 && (s == null || this.matches(s)) }";
 
@@ -741,12 +748,14 @@ export class Page extends Actions {
   async type(selector: string, text: string): Promise<any> {
     await this.click(selector);
     await this.#validateFocus(selector);
+    await this.evaluate(CARET_TO_END);
     return this.keyboard.type(text);
   }
 
   async fill(selector: string, text: string): Promise<any> {
     await this.click(selector, { clickCount: 3 });
     await this.#validateFocus(selector);
+    await this.evaluate(SELECT_FIELD);
     // nothing typed leaves the selection in place
     if (text === "") return this.keyboard.press("Backspace");
     return this.keyboard.type(text);
@@ -856,21 +865,11 @@ export class Page extends Actions {
       const shown = options.flatMap((o, i) => (o.disabled || o.hidden ? [] : [i]));
       const down = shown.filter((i) => at < i && i <= index).length;
       const up = shown.filter((i) => index <= i && i < at).length;
-      const name: string = chosen.label.trimStart().toLowerCase();
-      const others: string[] = options
-        .filter((o) => !o.disabled)
-        .map((o) => o.label.trimStart().toLowerCase());
-      others.splice(others.indexOf(name), 1);
-      const chars = Array.from(name);
-      const prefix = chars
-        .map((_, n) => chars.slice(0, n + 1).join(""))
-        .find(
-          (head, n) =>
-            (n === 0 || new Set(head).size > 1) &&
-            !others.some((other) => other.startsWith(head)),
-        );
-      if (prefix && down + up > 3) {
-        for (const char of prefix) {
+      // Human.press reads "+" as a separator; one letter repeated cycles through the options
+      const name: string = chosen.label.trimStart().toLowerCase().split("+")[0];
+      const typed = Array.from(name).slice(0, 20);
+      if (down + up > 3 && new Set(typed).size > 1) {
+        for (const char of typed) {
           await this.keyboard.press(char === " " ? "Space" : char);
         }
       } else {

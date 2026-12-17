@@ -352,6 +352,23 @@ describe("input", () => {
     await expect(browser.fill("#q", "hello")).rejects.toThrow("'#q' did not take focus");
     expect(chrome.called("Human.type")).toHaveLength(2);
   });
+
+  test("type appends and fill selects the whole field before the keys", async () => {
+    const { browser, chrome } = await start();
+    chrome.respond("DOM.querySelector", () => ({ nodeId: 5 }));
+    chrome.respond("Runtime.callFunctionOn", () => ({
+      result: { type: "boolean", value: true },
+    }));
+    const at = (word: string): number =>
+      chrome.calls.findIndex((c) => JSON.stringify(c).includes(word));
+    for (const act of ["type", "fill"] as const) {
+      chrome.calls.length = 0;
+      await browser[act]("#q", "hi");
+      expect(at("Human.click")).toBeLessThan(at("documentboundary"));
+      expect(at("documentboundary")).toBeLessThan(at("Human.type"));
+      expect(at("extend") > 0).toBe(act === "fill");
+    }
+  });
 });
 
 describe("selectOption", () => {
@@ -494,12 +511,17 @@ describe("selectOption", () => {
     "United Arab Emirates",
     "United Kingdom",
     "United States",
+    "South Georgia and the Islands",
+    "Norway (+47)",
+    "+7",
   ];
 
   test.each([
-    ["United Kingdom", "united k", []],
-    ["Llandudno", "lla", []],
-    ["Dominican Republic", "do", ["Dominica"]],
+    ["United Kingdom", "united kingdom", []],
+    ["Llandudno", "llandudno", []],
+    ["Dominican Republic", "dominican republic", ["Dominica"]],
+    ["South Georgia and the Islands", "south georgia and th", []],
+    ["Norway (+47)", "norway (", []],
   ])("types ahead to %s", async (label, typed, disabled) => {
     const { browser, human } = await selecting(
       selectState(COUNTRIES, { selected: ["Choose"], disabled }),
@@ -515,6 +537,43 @@ describe("selectOption", () => {
     ]);
   });
 
+  test("types ahead to a label listed twice", async () => {
+    const makes = [
+      "All makes",
+      "Acura",
+      "Audi",
+      "BMW",
+      "Tesla",
+      "Toyota",
+      "Acura",
+      "Audi",
+      "Toyota",
+    ];
+    const chosen = selectState(makes);
+    (chosen.options as { selected: boolean }[])[5]!.selected = true;
+    const { browser, human } = await selecting(
+      selectState(makes, { selected: ["All makes"] }),
+      chosen,
+    );
+    expect(await browser.selectOption("#make", "toyota")).toBe("toyota");
+    expect(human().slice(1)).toEqual([
+      ...Array.from("toyota", (key) => ["Human.press", { key }]),
+      ["Human.press", { key: "Enter" }],
+    ]);
+  });
+
+  test("arrows to an option with nothing to type", async () => {
+    const { browser, human } = await selecting(
+      selectState(COUNTRIES, { selected: ["Choose"] }),
+      selectState(COUNTRIES, { selected: ["+7"] }),
+    );
+    expect(await browser.selectOption("#country", { label: "+7" })).toBe("+7");
+    expect(human().slice(1)).toEqual([
+      ...Array(15).fill(["Human.press", { key: "ArrowDown" }]),
+      ["Human.press", { key: "Enter" }],
+    ]);
+  });
+
   test("arrows past options a person cannot choose", async () => {
     const { browser, human } = await selecting(
       selectState(COUNTRIES, {
@@ -522,13 +581,11 @@ describe("selectOption", () => {
         disabled: ["Latvia"],
         hidden: ["Liberia"],
       }),
-      selectState(COUNTRIES, { selected: ["Dominica"] }),
+      selectState(COUNTRIES, { selected: ["Libya"] }),
     );
-    expect(await browser.selectOption("#country", { label: "Dominica" })).toBe(
-      "dominica",
-    );
+    expect(await browser.selectOption("#country", { label: "Libya" })).toBe("libya");
     expect(human().slice(1)).toEqual([
-      ...Array(5).fill(["Human.press", { key: "ArrowDown" }]),
+      ...Array(3).fill(["Human.press", { key: "ArrowDown" }]),
       ["Human.press", { key: "Enter" }],
     ]);
   });
