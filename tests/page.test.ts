@@ -332,15 +332,17 @@ describe("input", () => {
     await browser.fill("#q", "");
     expect(chrome.called("Human.click").map((c) => c.params)).toEqual([
       { selector: "#q" },
-      { selector: "#q", clickCount: 3 },
-      { selector: "#q", clickCount: 3 },
+      { selector: "#q" },
+      { selector: "#q" },
     ]);
     expect(chrome.called("Human.type").map((c) => c.params)).toEqual([
       { text: "hi" },
       { text: "hello" },
     ]);
-    // the selection, nothing typed over it
     expect(chrome.called("Human.press").map((c) => c.params)).toEqual([
+      { key: "Control+End" },
+      { key: "ControlOrMeta+a" },
+      { key: "ControlOrMeta+a" },
       { key: "Backspace" },
     ]);
     const checks = chrome.called("Runtime.callFunctionOn");
@@ -353,22 +355,29 @@ describe("input", () => {
     expect(chrome.called("Human.type")).toHaveLength(2);
   });
 
-  test("type appends and fill selects the whole field before the keys", async () => {
-    const { browser, chrome } = await start();
-    chrome.respond("DOM.querySelector", () => ({ nodeId: 5 }));
-    chrome.respond("Runtime.callFunctionOn", () => ({
-      result: { type: "boolean", value: true },
-    }));
-    const at = (word: string): number =>
-      chrome.calls.findIndex((c) => JSON.stringify(c).includes(word));
-    for (const act of ["type", "fill"] as const) {
-      chrome.calls.length = 0;
-      await browser[act]("#q", "hi");
-      expect(at("Human.click")).toBeLessThan(at("documentboundary"));
-      expect(at("documentboundary")).toBeLessThan(at("Human.type"));
-      expect(at("extend") > 0).toBe(act === "fill");
-    }
-  });
+  test.each([
+    [true, "Meta+ArrowDown"],
+    [false, "Control+End"],
+  ])(
+    "type on a Mac profile %s moves to the end with %s, and no script selects",
+    async (mac, end) => {
+      const { browser, chrome } = await start();
+      chrome.respond("DOM.querySelector", () => ({ nodeId: 5 }));
+      chrome.respond("Runtime.callFunctionOn", () => ({
+        result: { type: "boolean", value: true },
+      }));
+      chrome.respond("Runtime.evaluate", () => ({
+        result: { type: "boolean", value: mac },
+      }));
+      await browser.type("#q", "hi");
+      await browser.fill("#q", "hi");
+      expect(chrome.called("Human.press").map((c) => c.params.key)).toEqual([
+        end,
+        "ControlOrMeta+a",
+      ]);
+      expect(JSON.stringify(chrome.calls)).not.toContain("getSelection");
+    },
+  );
 });
 
 describe("selectOption", () => {

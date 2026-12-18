@@ -44,12 +44,7 @@ const INNER_TEXT = "function () { return this.innerText }";
 
 const IS_FOCUSED = "function () { return this.getRootNode().activeElement === this }";
 
-const CARET_TO_END = "() => getSelection().modify('move', 'forward', 'documentboundary')";
-
-const SELECT_FIELD = `() => {
-  getSelection().modify('move', 'backward', 'documentboundary');
-  getSelection().modify('extend', 'forward', 'documentboundary');
-}`;
+const IS_MAC = "navigator.platform.startsWith('Mac')";
 
 const MATCHES =
   "function (s) { return this.nodeType === 1 && (s == null || this.matches(s)) }";
@@ -501,11 +496,10 @@ export class Page extends Actions {
   }
 
   async stopCapturing(): Promise<void> {
-    const capturing = this._captures.length > 0;
+    if (this._captures.length > 0 && !this._closed) await this.send("Network.disable");
     this._captures = [];
     this._responses = [];
     this._inFlight.clear();
-    if (capturing && !this._closed) await this.send("Network.disable");
   }
 
   async waitForResponse(
@@ -748,14 +742,16 @@ export class Page extends Actions {
   async type(selector: string, text: string): Promise<any> {
     await this.click(selector);
     await this.#validateFocus(selector);
-    await this.evaluate(CARET_TO_END);
+    await this.keyboard.press(
+      (await this.evaluate(IS_MAC)) ? "Meta+ArrowDown" : "Control+End",
+    );
     return this.keyboard.type(text);
   }
 
   async fill(selector: string, text: string): Promise<any> {
-    await this.click(selector, { clickCount: 3 });
+    await this.click(selector);
     await this.#validateFocus(selector);
-    await this.evaluate(SELECT_FIELD);
+    await this.keyboard.press("ControlOrMeta+a");
     // nothing typed leaves the selection in place
     if (text === "") return this.keyboard.press("Backspace");
     return this.keyboard.type(text);

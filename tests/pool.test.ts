@@ -222,6 +222,21 @@ describe("lease", () => {
     expect(browser.responses).toEqual([]);
   });
 
+  test("a failed stopCapturing is retried before the next lease", async () => {
+    const r = rig();
+    const p = await pool(r, { concurrency: 1 });
+    let failures = 1;
+    await p.lease(async (browser) => {
+      await browser.captureResponses("/x");
+      r.chromes[0]?.respond("Network.disable", () =>
+        failures-- > 0 ? { error: { message: "broken" } } : {},
+      );
+      await expect(browser.stopCapturing()).rejects.toThrow(/broken/);
+    });
+    expect(r.chromes[0]?.called("Network.disable")).toHaveLength(2);
+    expect(r.stops()).toHaveLength(0);
+  });
+
   test("a cleanup that fails retires the browser with a warning", async () => {
     const r = rig();
     const p = await pool(r, { concurrency: 1 });
