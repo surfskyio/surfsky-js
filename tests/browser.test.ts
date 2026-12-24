@@ -353,6 +353,28 @@ describe("lifetime", () => {
     await expect(browser.title()).rejects.toThrow("page is closed");
   });
 
+  test("a server disconnect fails the lookups waiting for DOM.getDocument", async () => {
+    const { browser, chrome } = await start();
+    expect(await browser.count("li")).toBe(0);
+    chrome.autoNavigate = false; // no init event: the lookups find their root stale
+    await browser.goto("https://x.test", { waitUntil: "commit" });
+    chrome.hangs.add("DOM.getDocument");
+    const reads = Promise.allSettled([
+      browser.innerText("#a"),
+      browser.count("li"),
+      browser.content(),
+    ]);
+    await settle();
+    expect(chrome.called("DOM.getDocument")).toHaveLength(2);
+    chrome.socket!.serverClose();
+    for (const read of await reads) {
+      expect(read).toMatchObject({
+        status: "rejected",
+        reason: { message: "DOM.getDocument: CDP connection closed" },
+      });
+    }
+  });
+
   test("close stops the socket, runs onClose once, and dispose is close", async () => {
     let closed = 0;
     const { browser, chrome } = await start({

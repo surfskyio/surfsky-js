@@ -1,5 +1,6 @@
 import type { BrowserOptions } from "../src/browser/browser.js";
 import { Browser } from "../src/browser/browser.js";
+import type { CDPCall, CDPResponder } from "./helpers.js";
 import { FakeCDPServer } from "./helpers.js";
 
 export interface TargetState {
@@ -32,6 +33,8 @@ export class FakeChrome extends FakeCDPServer {
   readonly statuses: Map<string, number> = new Map();
   #targetCounter = 0;
   #loaderCounter = 0;
+  #rootCounter = 0;
+  readonly #nodes: Map<string, Set<number>> = new Map();
 
   constructor() {
     super();
@@ -87,6 +90,7 @@ export class FakeChrome extends FakeCDPServer {
       const targetId = this.sessions.get(sessionId ?? "") ?? "";
       const target = this.targets.get(targetId);
       if (target) target.url = params.url;
+      this.#nodes.delete(sessionId ?? ""); // they belong to the document that is gone
       const loaderId = this.newLoaderId();
       if (this.autoNavigate && sessionId) {
         queueMicrotask(() => this.lifecycle(sessionId, loaderId, LIFECYCLE));
@@ -105,8 +109,36 @@ export class FakeChrome extends FakeCDPServer {
       const targetId = this.sessions.get(sessionId ?? "") ?? "";
       return { result: { type: "number", value: this.statuses.get(targetId) ?? 0 } };
     });
-    this.respond("DOM.getDocument", () => ({ root: { nodeId: 1 } }));
+    this.respond("DOM.getDocument", () => {
+      this.#rootCounter += 1;
+      return { root: { nodeId: this.#rootCounter } };
+    });
     this.respond("DOM.resolveNode", () => ({ object: { objectId: "O7" } }));
+  }
+
+  /** Chrome's rule: a DOM.getDocument on a session invalidates the node ids handed out before it. */
+  protected override result(call: CDPCall, responder: CDPResponder | undefined): unknown {
+    if (!call.method.startsWith("DOM.")) return super.result(call, responder);
+    const session = call.sessionId ?? "";
+    if (call.method === "DOM.getDocument") this.#nodes.set(session, new Set());
+    const nodes = this.#nodes.get(session);
+    const nodeId = call.params.nodeId;
+    if (nodeId !== undefined && !nodes?.has(nodeId)) {
+      return { error: { code: -32000, message: "Could not find node with given id" } };
+    }
+    const result: any = super.result(call, responder);
+    // a search on a document nobody requested answers node id 0 for every match
+    if (
+      call.method === "DOM.getSearchResults" &&
+      nodes === undefined &&
+      result?.nodeIds
+    ) {
+      return { ...result, nodeIds: result.nodeIds.map(() => 0) };
+    }
+    for (const id of [result?.root?.nodeId, result?.nodeId, ...(result?.nodeIds ?? [])]) {
+      if (id) nodes?.add(id);
+    }
+    return result;
   }
 
   newTargetId(): string {

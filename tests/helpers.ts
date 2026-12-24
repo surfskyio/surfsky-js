@@ -217,6 +217,10 @@ export class FakeCDPServer {
     return this.calls.filter((call) => call.method === method);
   }
 
+  protected result(call: CDPCall, responder: CDPResponder | undefined): unknown {
+    return responder ? responder(call.params, call.sessionId, call) : {};
+  }
+
   #answer(socket: FakeWebSocket, message: any): void {
     const call: CDPCall = {
       id: message.id,
@@ -230,7 +234,7 @@ export class FakeCDPServer {
     const deliver = (): void => {
       let result: unknown;
       try {
-        result = responder ? responder(call.params, call.sessionId, call) : {};
+        result = this.result(call, responder);
       } catch (err) {
         result = { error: { message: String(err) } };
       }

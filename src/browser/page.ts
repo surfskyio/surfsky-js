@@ -123,6 +123,8 @@ function fromCdpCookie(raw: Record<string, unknown>): Cookie {
   return (expires === undefined ? rest : { expirationDate: expires, ...rest }) as Cookie;
 }
 
+const NAVIGATED = "the page navigated while the command ran.";
+
 function commandFailed(
   method: string,
   params: Record<string, unknown> | undefined,
@@ -131,7 +133,7 @@ function commandFailed(
   const selector = params?.selector;
   const where = typeof selector === "string" ? `${method} '${selector}'` : method;
   if (err.message.includes("Could not find node with given id")) {
-    return new CDPError(`${where}: the page navigated while the command ran.`, {
+    return new CDPError(`${where}: ${NAVIGATED}`, {
       code: err.code,
       cause: err,
     });
@@ -262,6 +264,7 @@ export class Page extends Actions {
   /** @internal */ _captures!: string[];
   /** @internal */ _responses!: CapturedResponse[];
   /** @internal */ _inFlight!: Map<string, Record<string, unknown>>;
+  #root: Promise<number> | undefined;
 
   constructor(browser: Browser | undefined, targetId: string, sessionId: string) {
     super();
@@ -278,6 +281,7 @@ export class Page extends Actions {
     this._loaderId = undefined;
     this._milestones = new Set();
     this._worldId = undefined;
+    this.#root = undefined;
     this._ready = new Flag();
     this._ready.set();
     this._setupError = undefined;
@@ -467,18 +471,25 @@ export class Page extends Actions {
 
   async #historyStep(delta: number, timeout: number): Promise<string | null> {
     const history = await this.send("Page.getNavigationHistory");
-    const entries = history.entries as { id: number }[];
+    const entries = history.entries as { id: number; url: string }[];
     const index = history.currentIndex + delta;
     const entry = entries[index];
     if (index < 0 || entry === undefined) return null;
+    const before = await this.url();
     await this.send("Page.navigateToHistoryEntry", { entryId: entry.id });
     const deadline = new Deadline(timeout, "history did not move");
     while (true) {
-      const moved = await deadline.race(this.send("Page.getNavigationHistory"));
-      if (moved.currentIndex === index) break;
+      try {
+        const moved = await deadline.race(this.send("Page.getNavigationHistory"));
+        if (moved.currentIndex === index) {
+          const url = await deadline.race(this.url());
+          if (url && (url === entry.url || url !== before)) return url;
+        }
+      } catch (err) {
+        if (!(err instanceof CDPError)) throw err;
+      }
       await deadline.race(sleep(POLL_INTERVAL));
     }
-    return this.url();
   }
 
   get responses(): CapturedResponse[] {
@@ -920,25 +931,51 @@ export class Page extends Actions {
     return false;
   }
 
+  #rootId(): Promise<number> {
+    if (this.#root === undefined) {
+      const root: Promise<number> = this.send("DOM.getDocument", { depth: 0 }).then(
+        (document) => document.root.nodeId,
+        (err) => {
+          if (this.#root === root) this.#root = undefined;
+          throw err;
+        },
+      );
+      this.#root = root;
+    }
+    return this.#root;
+  }
+
+  async #sendToRoot(method: string, params?: Record<string, unknown>): Promise<any> {
+    const root = this.#rootId();
+    try {
+      return await this.send(method, { nodeId: await root, ...params });
+    } catch (err) {
+      if (!(err instanceof CDPError) || !err.message.endsWith(NAVIGATED)) throw err;
+      // the document was replaced before its event came: once more
+      if (this.#root === root) this.#root = undefined;
+      return this.send(method, { nodeId: await this.#rootId(), ...params });
+    }
+  }
+
+  async #searchXPath(selector: string): Promise<number[]> {
+    const root = this.#rootId();
+    await root;
+    const found = await this.#search(selector);
+    if (found.length > 0) return found;
+    await this.#sendToRoot("DOM.describeNode", { depth: 0 });
+    return this.#root === root ? found : this.#search(selector);
+  }
+
   async #nodeIds(selector: string): Promise<number[]> {
-    const document = await this.send("DOM.getDocument", { depth: 0 });
-    if (asXPath(selector) !== undefined) return this.#search(selector);
-    const found = await this.send("DOM.querySelectorAll", {
-      nodeId: document.root.nodeId,
-      selector,
-    });
+    if (asXPath(selector) !== undefined) return this.#searchXPath(selector);
+    const found = await this.#sendToRoot("DOM.querySelectorAll", { selector });
     const nodeIds = (found.nodeIds as number[] | undefined) ?? [];
     return nodeIds.length > 0 ? nodeIds : this.#search(selector);
   }
 
   async #nodeId(selector: string): Promise<number | undefined> {
-    const document = await this.send("DOM.getDocument", { depth: 0 });
-    const xpath = asXPath(selector);
-    if (xpath !== undefined) return (await this.#search(selector))[0];
-    const found = await this.send("DOM.querySelector", {
-      nodeId: document.root.nodeId,
-      selector,
-    });
+    if (asXPath(selector) !== undefined) return (await this.#searchXPath(selector))[0];
+    const found = await this.#sendToRoot("DOM.querySelector", { selector });
     if (found.nodeId) return found.nodeId;
     return (await this.#search(selector))[0];
   }
@@ -1005,10 +1042,7 @@ export class Page extends Actions {
   }
 
   async content(): Promise<string> {
-    const document = await this.send("DOM.getDocument", { depth: 0 });
-    const html = await this.send("DOM.getOuterHTML", {
-      nodeId: document.root.nodeId,
-    });
+    const html = await this.#sendToRoot("DOM.getOuterHTML");
     return html.outerHTML;
   }
 
@@ -1107,6 +1141,7 @@ export class Page extends Actions {
       this._loaderId = loaderId;
       this._milestones = new Set();
       this._worldId = undefined; // worlds belong to a document
+      this.#root = undefined;
     } else if (loaderId === this._loaderId) {
       this._milestones.add(name);
     } else if (this._loaderId === undefined) {

@@ -169,22 +169,99 @@ describe("goto", () => {
     ).resolves.toBeUndefined();
   });
 
-  test("history steps", async () => {
-    const { browser, chrome } = await start();
-    let current = 1;
-    chrome.respond("Page.getNavigationHistory", () => ({
-      currentIndex: current,
-      entries: [{ id: 10 }, { id: 11 }],
-    }));
+  const fakeHistory = (
+    chrome: FakeChrome,
+    targetId: string,
+    {
+      urls = ["https://a.test/", "https://b.test/"],
+      errors = [] as string[],
+      commits = true,
+      tabUrl = "",
+    } = {},
+  ): string[] => {
+    const entries = urls.map((url, i) => ({ id: 10 + i, url }));
+    const target = chrome.targets.get(targetId)!;
+    let current = entries.length - 1;
+    target.url = entries[current]!.url;
+    let failing: string[] = [];
+    const failed: string[] = [];
+    const error = (method: string): unknown => {
+      if (!failing.includes(method)) return undefined;
+      if (commits) failing = failing.filter((name) => name !== method);
+      failed.push(method);
+      return { error: { message: "Not attached to an active page" } };
+    };
+    const getTargetInfo = chrome.responders.get("Target.getTargetInfo")!;
+    chrome.respond(
+      "Target.getTargetInfo",
+      (...call) => error("Target.getTargetInfo") ?? getTargetInfo(...call),
+    );
+    chrome.respond(
+      "Page.getNavigationHistory",
+      () => error("Page.getNavigationHistory") ?? { currentIndex: current, entries },
+    );
     chrome.respond("Page.navigateToHistoryEntry", (p) => {
-      current = p.entryId === 10 ? 0 : 1;
+      current = entries.findIndex((entry) => entry.id === p.entryId);
+      failing = [...errors];
+      if (commits) {
+        setTimeout(() => {
+          target.url = "";
+        }, 75);
+        setTimeout(() => {
+          target.url = tabUrl || entries[current]!.url;
+        }, 150);
+      }
       return {};
     });
-    chrome.targets.get(browser.targetId)!.url = "https://a.test";
-    expect(await browser.goBack()).toBe("https://a.test");
+    return failed;
+  };
+
+  test("history steps resolve with the entry's URL once it committed", async () => {
+    const { browser, chrome } = await start();
+    const errors = ["Page.getNavigationHistory", "Target.getTargetInfo"];
+    const failed = fakeHistory(chrome, browser.targetId, { errors });
+    expect(await browser.goBack()).toBe("https://a.test/");
     expect(await browser.goBack()).toBeNull();
-    expect(await browser.goForward()).toBe("https://a.test");
+    expect(await browser.goForward()).toBe("https://b.test/");
     expect(await browser.goForward()).toBeNull();
+    expect(failed).toEqual([...errors, ...errors]);
+  });
+
+  test("a history step resolves with the URL the tab shows, not the entry's", async () => {
+    const { browser, chrome } = await start();
+    // Chrome's history lists chrome://newtab/ as chrome://new-tab-page/
+    fakeHistory(chrome, browser.targetId, { tabUrl: "chrome://newtab/" });
+    expect(await browser.goBack({ timeout: 1000 })).toBe("chrome://newtab/");
+  });
+
+  test("a history step between two entries with the same URL resolves", async () => {
+    const { browser, chrome } = await start();
+    const url = "https://a.test/";
+    fakeHistory(chrome, browser.targetId, { urls: [url, url] });
+    expect(await browser.goBack({ timeout: 1000 })).toBe(url);
+  });
+
+  test.each([[[]], [["Page.getNavigationHistory"]], [["Target.getTargetInfo"]]])(
+    "a history step whose entry never commits ends on its deadline: %j",
+    async (errors) => {
+      const { browser, chrome } = await start();
+      fakeHistory(chrome, browser.targetId, { errors, commits: false });
+      const step = browser.goBack({ timeout: 250 });
+      await expect(step).rejects.toThrow(BrowserTimeoutError);
+      await expect(step).rejects.toThrow("history did not move within 250ms");
+    },
+  );
+
+  test("a history step ends when the socket drops during its poll", async () => {
+    const { browser, chrome } = await start();
+    fakeHistory(chrome, browser.targetId, { commits: false });
+    const step = browser.goBack();
+    await settle();
+    chrome.hangs.add("Page.getNavigationHistory");
+    await sleep(150);
+    expect(chrome.called("Page.getNavigationHistory")).toHaveLength(3);
+    chrome.socket!.serverClose();
+    await expect(step).rejects.toBeInstanceOf(PageClosedError);
   });
 });
 
@@ -707,7 +784,7 @@ describe("reading", () => {
     chrome.respond("DOM.querySelectorAll", () => ({ nodeIds: [1, 2, 3] }));
     expect(await browser.count("li")).toBe(3);
     chrome.respond("DOM.getOuterHTML", (p) => ({
-      outerHTML: p.nodeId === 1 ? "<html></html>" : "<a></a>",
+      outerHTML: p.nodeId === 5 ? "<a></a>" : "<html></html>",
     }));
     expect(await browser.outerHtml("a")).toBe("<a></a>");
     expect(await browser.outerHtml("#gone")).toBeNull();
@@ -716,6 +793,102 @@ describe("reading", () => {
     chrome.targets.get(browser.targetId)!.url = "https://u.test";
     expect(await browser.title()).toBe("T");
     expect(await browser.url()).toBe("https://u.test");
+  });
+
+  const readable = (chrome: FakeChrome): void => {
+    chrome.respond("DOM.querySelector", (p) => ({ nodeId: p.selector === "#a" ? 5 : 6 }));
+    chrome.respond("DOM.querySelectorAll", () => ({ nodeIds: [7, 8, 9] }));
+    chrome.respond("Runtime.callFunctionOn", () => ({
+      result: { type: "string", value: "Hello" },
+    }));
+    chrome.respond("DOM.getAttributes", () => ({ attributes: ["href", "/x"] }));
+    chrome.respond("DOM.getOuterHTML", (p) => ({
+      outerHTML: p.nodeId === 5 ? "<h1 id=a>Hello</h1>" : "<html></html>",
+    }));
+  };
+
+  test("concurrent reads on one page all resolve", async () => {
+    const { browser, chrome } = await start();
+    readable(chrome);
+    expect(
+      await Promise.all([
+        browser.innerText("#a"),
+        browser.getAttribute("#b", "href"),
+        browser.outerHtml("#a"),
+        browser.count("li"),
+      ]),
+    ).toEqual(["Hello", "/x", "<h1 id=a>Hello</h1>", 3]);
+  });
+
+  test("DOM.getDocument is sent once per document", async () => {
+    const { browser, chrome, sessionId } = await start();
+    readable(chrome);
+    const firstRead = ["DOM.getDocument", "DOM.querySelector", "DOM.getOuterHTML"];
+    expect(await Promise.all([browser.content(), browser.count("li")])).toEqual([
+      "<html></html>",
+      3,
+    ]);
+    expect(await browser.outerHtml("#a")).toBe("<h1 id=a>Hello</h1>");
+    expect(await browser.content()).toBe("<html></html>");
+    expect(chrome.onSession(sessionId, "DOM.getDocument")).toHaveLength(1);
+
+    await browser.goto("https://x.test");
+    const before = chrome.onSession(sessionId).length;
+    expect(await browser.outerHtml("#a")).toBe("<h1 id=a>Hello</h1>");
+    expect(chrome.onSession(sessionId).slice(before)).toEqual(firstRead);
+    expect(await browser.content()).toBe("<html></html>");
+    expect(chrome.onSession(sessionId, "DOM.getDocument")).toHaveLength(2);
+
+    await browser.close();
+    chrome.sessions.clear();
+    chrome.targets.clear();
+    await browser.connect();
+    const reconnected = chrome.targets.get(browser.targetId)!.sessionId;
+    const setup = chrome.onSession(reconnected).length;
+    expect(await browser.outerHtml("#a")).toBe("<h1 id=a>Hello</h1>");
+    expect(chrome.onSession(reconnected).slice(setup)).toEqual(firstRead);
+  });
+
+  test("a lookup that races a navigation requests the new document once", async () => {
+    const { browser, chrome, sessionId } = await start();
+    readable(chrome);
+    expect(await browser.count("li")).toBe(3);
+    chrome.autoNavigate = false; // the new document's init event has not arrived
+    await browser.goto("https://x.test", { waitUntil: "commit" });
+    const before = chrome.onSession(sessionId).length;
+    expect(await Promise.all([browser.count("li"), browser.outerHtml("#a")])).toEqual([
+      3,
+      "<h1 id=a>Hello</h1>",
+    ]);
+    expect(chrome.onSession(sessionId).slice(before)).toEqual([
+      "DOM.querySelectorAll",
+      "DOM.querySelector",
+      "DOM.getDocument",
+      "DOM.querySelectorAll",
+      "DOM.querySelector",
+      "DOM.getOuterHTML",
+    ]);
+    await browser.goto("https://y.test", { waitUntil: "commit" });
+    expect(await browser.content()).toBe("<html></html>");
+
+    chrome.respond("DOM.querySelector", () => ({
+      error: { message: "Could not find node with given id" },
+    }));
+    const requests = chrome.onSession(sessionId, "DOM.getDocument").length;
+    await expect(browser.outerHtml("#a")).rejects.toThrow(
+      "DOM.querySelector '#a': the page navigated while the command ran.",
+    );
+    expect(chrome.onSession(sessionId, "DOM.getDocument")).toHaveLength(requests + 1);
+  });
+
+  test("a failed DOM.getDocument is sent again", async () => {
+    const { browser, chrome } = await start();
+    readable(chrome);
+    const getDocument = chrome.responders.get("DOM.getDocument")!;
+    chrome.respond("DOM.getDocument", () => ({ error: { message: "not yet" } }));
+    await expect(browser.count("li")).rejects.toThrow("DOM.getDocument: not yet");
+    chrome.respond("DOM.getDocument", getDocument);
+    expect(await browser.count("li")).toBe(3);
   });
 
   test("innerText runs on the node the lookup found, and takes XPath", async () => {
@@ -794,6 +967,36 @@ describe("reading", () => {
       result: { type: "boolean", value: Number(p.objectId.slice(1)) === keep },
     }));
   };
+
+  test("an XPath lookup that races a navigation searches the new document", async () => {
+    const { browser, chrome, sessionId } = await start();
+    chrome.respond("DOM.performSearch", (p) => ({
+      searchId: "s",
+      resultCount: p.query === "//h2" ? 0 : 1,
+    }));
+    chrome.respond("DOM.getSearchResults", () => ({ nodeIds: [5] }));
+    chrome.respond("DOM.getOuterHTML", () => ({ outerHTML: "<h1>Hi</h1>" }));
+    searching(chrome, 5);
+    expect(await browser.outerHtml("//h1")).toBe("<h1>Hi</h1>");
+    chrome.autoNavigate = false; // the new document's init event has not arrived
+    await browser.goto("https://x.test", { waitUntil: "commit" });
+    expect(await browser.outerHtml("//h1")).toBe("<h1>Hi</h1>");
+    expect(await browser.count("//h1")).toBe(1);
+    expect(chrome.onSession(sessionId, "DOM.getDocument")).toHaveLength(2);
+
+    // a miss on a document that is still there stays a miss
+    expect(await browser.outerHtml("//h2")).toBeNull();
+    expect(await browser.count("//h2")).toBe(0);
+    expect(chrome.onSession(sessionId, "DOM.getDocument")).toHaveLength(2);
+    expect(chrome.called("DOM.performSearch").map((c) => c.params.query)).toEqual([
+      "//h1",
+      "//h1",
+      "//h1",
+      "//h1",
+      "//h2",
+      "//h2",
+    ]);
+  });
 
   test("an XPath goes through the search domain, not querySelector", async () => {
     const { browser, chrome } = await start();
