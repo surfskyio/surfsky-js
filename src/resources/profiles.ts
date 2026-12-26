@@ -7,6 +7,7 @@ import type {
   ActiveProfile,
   BatchDeleteResult,
   Cookie,
+  CookieLike,
   ExportFormat,
   ListPageRequest,
   OneTimeStartRequest,
@@ -23,6 +24,7 @@ import type {
   StopAllResult,
 } from "../types.js";
 import {
+  fromCdpCookie,
   isRecord,
   parseListPageRequest,
   parseOneTimeStartRequest,
@@ -164,7 +166,10 @@ export function exportCookiesSpec(
   };
 }
 
-export function importCookiesSpec(uuid: string, cookies: string | Cookie[]): Spec<void> {
+export function importCookiesSpec(
+  uuid: string,
+  cookies: string | CookieLike[],
+): Spec<void> {
   const text = typeof cookies === "string" ? cookies : JSON.stringify(dropNulls(cookies));
   return {
     method: "POST",
@@ -185,6 +190,8 @@ export function scrapeSpec(
     json:
       session === null ? parseScrapeRequest(request) : parseProfileScrapeRequest(request),
     timeout: SCRAPE_TIMEOUT,
+    parse: (data) =>
+      data.cookies ? { ...data, cookies: data.cookies.map(fromCdpCookie) } : data,
   };
 }
 
@@ -218,15 +225,22 @@ export class Profiles {
   }
 
   /** Start a session on a fresh browser that is gone once stopped. */
-  async startOneTime(options: SessionOptions = {}): Promise<Session> {
+  async startOneTime(
+    options: SessionOptions = {},
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<Session> {
     const proxy = await resolveProxy(options.proxy);
-    return this.client.call(startOneTimeSpec(options, proxy));
+    return this.client.call({ ...startOneTimeSpec(options, proxy), signal });
   }
 
   /** Start a session on a saved profile. */
-  async start(uuid: string, options: SessionOptions = {}): Promise<Session> {
+  async start(
+    uuid: string,
+    options: SessionOptions = {},
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<Session> {
     const proxy = await resolveProxy(options.proxy);
-    return this.client.call(startSpec(uuid, options, proxy));
+    return this.client.call({ ...startSpec(uuid, options, proxy), signal });
   }
 
   async stop(session: Session | string): Promise<ProfileRef | null> {
@@ -291,7 +305,7 @@ export class Profiles {
     return this.client.call(exportCookiesSpec(uuid, options.export_format ?? "json"));
   }
 
-  async importCookies(uuid: string, cookies: string | Cookie[]): Promise<void> {
+  async importCookies(uuid: string, cookies: string | CookieLike[]): Promise<void> {
     return this.client.call(importCookiesSpec(uuid, cookies));
   }
 

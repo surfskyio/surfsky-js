@@ -57,6 +57,8 @@ export interface BrowserStartOptions extends SessionStartOptions {
   blockResources?: Iterable<string> | null;
   /** Fetch URL patterns to drop (`*` wildcards). */
   blockUrls?: readonly string[] | null;
+  /** URL substrings that `blockResources` and `blockUrls` let through. */
+  allowUrls?: readonly string[] | null;
   /** ms, default 30_000 */
   connectTimeout?: number;
   /** ms per CDP command, default 60_000; `null` for none */
@@ -178,12 +180,12 @@ export class Surfsky implements AsyncDisposable {
     signal?.throwIfAborted();
     const session =
       profileUuid === undefined
-        ? await this.profiles.startOneTime(rest)
-        : await this.profiles.start(profileUuid, rest);
+        ? await this.profiles.startOneTime(rest, { signal })
+        : await this.profiles.start(profileUuid, rest, { signal });
     let ping: ReturnType<typeof setInterval> | undefined;
     if (keepAlive) {
       const fast = this.withOptions({ timeout: 8_000, maxRetries: 0 });
-      const interval = ((rest.browser_settings?.inactive_kill_timeout ?? 30) * 1000) / 3;
+      const interval = ((rest.browser_settings?.inactive_kill_timeout || 30) * 1000) / 3;
       ping = setInterval(async () => {
         try {
           const response = await fast.request(
@@ -219,6 +221,7 @@ export class Surfsky implements AsyncDisposable {
       signal,
       blockResources,
       blockUrls,
+      allowUrls,
       connectTimeout,
       commandTimeout,
       createWebSocket,
@@ -226,7 +229,8 @@ export class Surfsky implements AsyncDisposable {
     } = options;
     // validate before a session is billed
     const blocked = normalizeBlocked(blockResources);
-    const urls = normalizeUrls(blockUrls);
+    const blockedUrls = normalizeUrls(blockUrls);
+    const allowedUrls = normalizeUrls(allowUrls, "allowUrls");
     const session = await this.session({
       profileUuid,
       signal,
@@ -234,7 +238,8 @@ export class Surfsky implements AsyncDisposable {
     });
     const browser = new Browser(session, {
       blockResources: blocked,
-      blockUrls: urls,
+      blockUrls: blockedUrls,
+      allowUrls: allowedUrls,
       connectTimeout,
       commandTimeout,
       createWebSocket,

@@ -46,7 +46,7 @@ test("selector actions map to Human.* with camelCase options", async () => {
 test("keyboard and mouse", async () => {
   const page = new Recorder();
   await page.keyboard.type("x");
-  await page.keyboard.press("Enter", { modifiers: ["Control"], delay: 50 });
+  await page.keyboard.press("Enter", { modifiers: ["Control", "Shift"], delay: 50 });
   await page.mouse.move(1, 2);
   await page.mouse.click(3, 4, { button: "middle", clickCount: 1 });
   await page.mouse.down(5, 6);
@@ -55,7 +55,7 @@ test("keyboard and mouse", async () => {
   await page.mouse.drag({ startX: 0, startY: 0, endX: 10, endY: 10 });
   expect(page.calls).toEqual([
     ["Human.type", { text: "x" }],
-    ["Human.press", { key: "Enter", modifiers: ["Control"], delay: 50 }],
+    ["Human.press", { key: "Control+Shift+Enter", delay: 50 }],
     ["Human.moveTo", { x: 1, y: 2 }],
     ["Human.click", { x: 3, y: 4, button: "middle", clickCount: 1 }],
     ["Human.mouseDown", { x: 5, y: 6 }],

@@ -357,6 +357,25 @@ test("client.scrape with keep_browser returns the session of its browser", async
   ).rejects.toThrow(ValidationError);
 });
 
+test("the cookies of a scrape come as Cookie objects a session takes", async () => {
+  const { client, requests } = testClient([
+    ok({ cookies: [{ name: "a", value: "1", expires: 123.5 }] }),
+    ok({ internal_uuid: "s1", ws_url: "ws://x" }),
+  ]);
+  const { cookies } = await client.scrape("https://x", { formats: ["cookies"] });
+  expect(cookies).toEqual([{ name: "a", value: "1", expirationDate: 123.5 }]);
+  await client.profiles.startOneTime({ cookies: cookies ?? [] });
+  expect(requests[1]?.body).toEqual({ cookies });
+});
+
+test("an aborted start sends nothing", async () => {
+  const { client, requests } = testClient([]);
+  const signal = AbortSignal.abort(new Error("stop"));
+  await expect(client.profiles.startOneTime({}, { signal })).rejects.toThrow("stop");
+  await expect(client.profiles.start("p", {}, { signal })).rejects.toThrow("stop");
+  expect(requests).toHaveLength(0);
+});
+
 test("client.scrape sends the proxy as it is", async () => {
   const { client, requests } = testClient([ok({}), ok({}), ok({}), ok({})]);
   const proxies = [

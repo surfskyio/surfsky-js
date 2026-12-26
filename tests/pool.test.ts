@@ -451,6 +451,30 @@ describe("close with leases in flight", () => {
     expect(r.starts()).toHaveLength(1);
     expect(r.stops()).toHaveLength(1);
   });
+
+  test("a lease waiting on a full plan ends when the pool closes", async () => {
+    let starts = 0;
+    const r = rig({
+      "POST /profiles/one_time": () => {
+        starts += 1;
+        return starts === 1
+          ? ok({ internal_uuid: "sess-1", ws_url: "ws://fake/1" })
+          : { status: 429, json: { code: "parallel_browsers_limit_reached" } };
+      },
+    });
+    const p = await pool(r, { concurrency: 2 });
+    const release = Promise.withResolvers<void>();
+    const holder = p.lease(() => release.promise);
+    await settle();
+    const waiter = p.lease(async () => "never");
+    await settle();
+    await p.close();
+    await expect(waiter).rejects.toThrow(/closed while waiting/);
+    release.resolve();
+    await holder;
+    expect(r.starts()).toHaveLength(2);
+    expect(r.stops()).toHaveLength(1);
+  });
 });
 
 describe("signal", () => {
@@ -464,7 +488,7 @@ describe("signal", () => {
     expect(r.starts()).toHaveLength(0);
   });
 
-  test("an abort while waiting for a slot gives the slot up; the browser stays pooled", async () => {
+  test("an abort ends the wait for a slot at once; the browser stays pooled", async () => {
     const r = rig();
     const p = await pool(r, { concurrency: 1 });
     const release = Promise.withResolvers<void>();
@@ -477,11 +501,61 @@ describe("signal", () => {
     const waiter = p.lease(async () => "never", { signal: ac.signal });
     await settle();
     ac.abort(new Error("stop"));
+    await expect(waiter).rejects.toThrow("stop");
     release.resolve();
     const browser = await holder;
-    await expect(waiter).rejects.toThrow("stop");
     expect(await p.lease(async (again) => again)).toBe(browser);
     expect(r.starts()).toHaveLength(1);
+  });
+
+  test("an abort ends the wait for a browser of ours on a full plan", async () => {
+    let starts = 0;
+    const r = rig({
+      "POST /profiles/one_time": () => {
+        starts += 1;
+        return starts === 1
+          ? ok({ internal_uuid: "sess-1", ws_url: "ws://fake/1" })
+          : { status: 429, json: { code: "parallel_browsers_limit_reached" } };
+      },
+    });
+    const p = await pool(r, { concurrency: 2 });
+    const release = Promise.withResolvers<void>();
+    const holder = p.lease(() => release.promise);
+    await settle();
+    const ac = new AbortController();
+    const waiter = p.lease(async () => "never", { signal: ac.signal });
+    await settle();
+    ac.abort(new Error("stop"));
+    await expect(waiter).rejects.toThrow("stop");
+    release.resolve();
+    await holder;
+    expect(await p.lease(async (browser) => browser.internalUuid)).toBe("sess-1");
+  });
+
+  test("an abort between retries ends the start of a browser", async () => {
+    const r = rig({
+      "POST /profiles/one_time": () => ({
+        status: 429,
+        headers: { "Retry-After": "30" },
+        json: { msg: "slow down" },
+      }),
+    });
+    const p = await pool(r, { concurrency: 1 });
+    const ac = new AbortController();
+    const waiter = p.lease(async () => "never", { signal: ac.signal });
+    await settle();
+    ac.abort(new Error("stop"));
+    await expect(waiter).rejects.toThrow("stop");
+    expect(r.starts()).toHaveLength(1);
+  });
+
+  test("the pool passes its URL lists to the browser", async () => {
+    const r = rig();
+    const p = await pool(r, { blockUrls: ["*.png"], allowUrls: ["ok.test"] });
+    await p.lease(async (browser) => {
+      expect(browser.blockedUrls).toEqual(["*.png"]);
+      expect(browser.allowedUrls).toEqual(["ok.test"]);
+    });
   });
 
   test("map takes no new items after an abort; the one running finishes", async () => {

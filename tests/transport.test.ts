@@ -1,3 +1,6 @@
+import type { ServerResponse } from "node:http";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, test } from "vitest";
 import {
   APIConnectionError,
@@ -198,6 +201,45 @@ describe("retries", () => {
     const g = fakeFetch([ok([])]);
     await call({ ...active, timeout: 0 }, options(g.fetch));
     expect(g.requests[0]?.signal).toBeUndefined();
+  });
+});
+
+describe("a reply whose body does not arrive", () => {
+  const cut = (response: ServerResponse): void => {
+    response.writeHead(200, { "Content-Length": "100" });
+    response.write("{", () => response.destroy());
+  };
+  const stall = (response: ServerResponse): void => {
+    response.writeHead(200, { "Content-Length": "100" }).write("{");
+  };
+
+  async function serve(first: (response: ServerResponse) => void, retries: number) {
+    let hits = 0;
+    const server = createServer((_request, response) => {
+      hits += 1;
+      if (hits === 1) first(response);
+      else response.end('{"data": [1]}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const got = await call(
+      active,
+      options(fetch, { baseUrl, retries, timeout: 300 }),
+    ).catch((err) => err);
+    server.closeAllConnections();
+    server.close();
+    return { got, hits };
+  }
+
+  test("is asked for again", async () => {
+    expect(await serve(cut, 1)).toEqual({ got: [1], hits: 2 });
+    expect(await serve(stall, 1)).toEqual({ got: [1], hits: 2 });
+  });
+
+  test("is an API error once the retries are used up", async () => {
+    expect((await serve(cut, 0)).got).toBeInstanceOf(APIConnectionError);
+    expect((await serve(stall, 0)).got).toBeInstanceOf(APITimeoutError);
   });
 });
 

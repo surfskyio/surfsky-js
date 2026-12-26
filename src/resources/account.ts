@@ -1,12 +1,16 @@
 import type { Surfsky } from "../client.js";
 import { NotFoundError } from "../errors.js";
 import type { Spec } from "../transport.js";
-import type { BrowserLimits } from "../types.js";
+import type { BrowserLimits, Region } from "../types.js";
 
 export const DEFAULT_MAX_BROWSERS = 10;
 
 export function browserLimitsSpec(): Spec<BrowserLimits> {
   return { method: "GET", path: "/users/browser-limits" };
+}
+
+export function regionSpec(): Spec<Region> {
+  return { method: "GET", path: "/users/region" };
 }
 
 export function envMaxBrowsers(): number | undefined {
@@ -23,6 +27,10 @@ export class Account {
 
   async browserLimits(): Promise<BrowserLimits> {
     return this.client.call(browserLimitsSpec());
+  }
+
+  async region(): Promise<Region> {
+    return this.client.call(regionSpec());
   }
 
   /** The plan's parallel-browser cap; `SURFSKY_MAX_BROWSERS` overrides it. */

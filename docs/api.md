@@ -12,8 +12,8 @@ milliseconds, default 30 000, and throw `BrowserTimeoutError`.
 | --- | --- |
 | `scrape(url, options)` | One page through the Scraping API (`POST /scrape`): no session to start or stop. Returns `ScrapeResult`. |
 | `session({ profileUuid, signal, keepAlive, ...options })`| Start a session. Returns the `Session` (`internal_uuid`, `ws_url`) with `stop()` and `await using` support. An abort of `signal` stops the session the start created. `keepAlive: true` pings it so the idle timeout does not stop it before `stop()`; `browser()` takes it too.|
-| `browser({ profileUuid, blockResources, blockUrls, connectTimeout, commandTimeout, signal, ...options })` | Start a session and connect a `Browser`. `close()` stops both, and so does an abort of `signal`. |
-| `browsers({ concurrency: "auto", blockResources, blockUrls, ...options })` | An open `BrowserPool`. `close()` stops every browser. |
+| `browser({ profileUuid, blockResources, blockUrls, allowUrls, connectTimeout, commandTimeout, signal, ...options })` | Start a session and connect a `Browser`. `close()` stops both, and so does an abort of `signal`. `allowUrls` are URL substrings that `blockResources` and `blockUrls` let through, such as a captcha provider's host. |
+| `browsers({ concurrency: "auto", blockResources, blockUrls, allowUrls, ...options })` | An open `BrowserPool`. `close()` stops every browser. |
 | `map(handler, items, { signal, ...poolOptions })` | `browsers()` and `pool.map()` in one call. |
 | `withOptions({ timeout, maxRetries, headers })` | Copy with overrides. Same fetch and logger. |
 | `request(method, path, { json, params, body, headers, timeout })` | Raw call. Returns the fetch `Response`, never throws on status. |
@@ -176,7 +176,7 @@ and `hover` also take `waitForVisible`, `scrollIntoView`, `preDelay`,
 | `selectOption(selector, value)` / `selectOption(selector, { label })` | Pick an `<option>` by value or label with real clicks and keys. Returns the value. Throws if the option or the select can't be picked. |
 | `scroll({ deltaX, deltaY, duration })` | Animated scroll. |
 | `scrollIntoView(selector, { behavior })`, `scrollTo({ x, y, behavior })` | `behavior`: `smooth`, `instant`. |
-| `keyboard.type(text)`, `keyboard.press(key, { modifiers, delay })` | Keys to the focused element. `press("Enter")` submits a form; older pods need the button. |
+| `keyboard.type(text)`, `keyboard.press(key, { modifiers, delay })` | Keys to the focused element. `press("Enter")` submits a form; older pods need the button. `press("ControlOrMeta+a")` selects all on any profile. |
 | `mouse.move(x, y)`, `mouse.click(x, y)`, `mouse.down(x, y)`, `mouse.up(x, y)`, `mouse.wheel({ deltaX, deltaY })`, `mouse.drag({ startX, startY, endX, endY })` | Viewport coordinates. |
 
 ## Script
@@ -230,11 +230,11 @@ is accepted.
 
 | Namespace | Methods |
 | --- | --- |
-| `client.profiles` | `startOneTime(options)`, `start(uuid, options)`, `stop(session)`, `stopAll()`, `listActive()`, `create({ title, fingerprint, description, proxy, cookies, storage_options })`, `get(uuid)`, `update(uuid, fields)`, `delete(uuid)`, `deleteMany(uuids)`, `listPage({ page, page_len, ordering })`, `iterAll({ page_len, ordering })`, `exportCookies(uuid, { export_format })`, `importCookies(uuid, cookies)`, `scrape(session, url, options)` |
+| `client.profiles` | `startOneTime(options, { signal })`, `start(uuid, options, { signal })` (an abort of `signal` stops the retries, not a request already sent), `stop(session)`, `stopAll()`, `listActive()`, `create({ title, fingerprint, description, proxy, cookies, storage_options })`, `get(uuid)`, `update(uuid, fields)`, `delete(uuid)`, `deleteMany(uuids)`, `listPage({ page, page_len, ordering })`, `iterAll({ page_len, ordering })`, `exportCookies(uuid, { export_format })`, `importCookies(uuid, cookies)`, `scrape(session, url, options)` |
 | `client.proxies` | `countries(type)` (`residential` by default, or `datacenter`), `regions(country)`, `cities(country, region)`, `traffic()`. `traffic()` returns `{ datacenter, residential }`: datacenter has the limit, bytes used and remaining (`-1` is unlimited), `reset_time` and the last `24h`, `7d` and `30d`; residential, which counts mobile traffic in, has the three windows. A kind the plan lacks is `null`. |
 | `client.fingerprints` | `renderers(os, osArch)`, `screens(os, osArch)`, `deviceModels({ os, os_arch, os_version, device_type })` |
 | `client.extensions` | `upload(file, name)` (path, bytes or Blob, zip up to 100 MB), `listAll()`, `get(uuid)`, `update(uuid, { name })`, `delete(uuid)` |
-| `client.account` | `browserLimits()`, `maxBrowsers()` |
+| `client.account` | `browserLimits()`, `maxBrowsers()`, `region()` |
 
 ## Errors
 

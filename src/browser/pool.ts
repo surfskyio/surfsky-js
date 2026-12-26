@@ -20,7 +20,7 @@ import type { SessionOptions } from "../resources/profiles.js";
 import { stopSession } from "../resources/profiles.js";
 import { PLAN_FULL } from "../transport.js";
 import { parseOneTimeStartRequest } from "../types.js";
-import { withTimeout } from "../util.js";
+import { abortable, withTimeout } from "../util.js";
 import { Browser, normalizeBlocked, normalizeUrls } from "./browser.js";
 import type { CreateWebSocket } from "./cdp.js";
 
@@ -31,6 +31,7 @@ export interface PoolOptions extends SessionOptions {
   concurrency?: number | "auto";
   blockResources?: Iterable<string> | null;
   blockUrls?: readonly string[] | null;
+  allowUrls?: readonly string[] | null;
   createWebSocket?: CreateWebSocket;
 }
 
@@ -82,6 +83,7 @@ export class BrowserPool implements AsyncDisposable {
   readonly sessionOptions: SessionOptions;
   readonly blockedResources: ReadonlySet<string>;
   readonly blockedUrls: readonly string[];
+  readonly allowedUrls: readonly string[];
   readonly #client: Surfsky;
   readonly #concurrency: number | "auto";
   readonly #createWebSocket: CreateWebSocket | undefined;
@@ -97,6 +99,7 @@ export class BrowserPool implements AsyncDisposable {
       concurrency = "auto",
       blockResources,
       blockUrls,
+      allowUrls,
       createWebSocket,
       ...sessionOptions
     } = options;
@@ -107,6 +110,7 @@ export class BrowserPool implements AsyncDisposable {
     this.#concurrency = concurrency;
     this.blockedResources = normalizeBlocked(blockResources);
     this.blockedUrls = normalizeUrls(blockUrls);
+    this.allowedUrls = normalizeUrls(allowUrls, "allowUrls");
     this.#createWebSocket = createWebSocket;
     const { proxy } = sessionOptions;
     parseOneTimeStartRequest({
@@ -144,6 +148,7 @@ export class BrowserPool implements AsyncDisposable {
   /** Stop every idle browser. A browser still on lease is stopped when its lease ends. */
   async close(): Promise<void> {
     this.#slots = undefined;
+    this.#notifyAll();
     const idle = this.#idle;
     this.#idle = [];
     this.#owned -= idle.length;
@@ -161,12 +166,16 @@ export class BrowserPool implements AsyncDisposable {
   ): Promise<R> {
     signal?.throwIfAborted();
     const slots = this.#requireOpen();
-    await slots.acquire();
+    const slot = slots.acquire();
     try {
-      if (this.#slots !== slots)
-        throw new Error("the pool was closed while waiting for a slot");
+      await abortable(slot, signal);
+    } catch (err) {
+      void slot.then(() => slots.release());
+      throw err;
+    }
+    try {
       signal?.throwIfAborted();
-      const browser = await this.#acquire();
+      const browser = await this.#acquire(slots, signal);
       browser._lease();
       try {
         signal?.throwIfAborted();
@@ -189,8 +198,10 @@ export class BrowserPool implements AsyncDisposable {
     for (const wake of waiters) wake();
   }
 
-  async #acquire(): Promise<Browser> {
+  async #acquire(slots: Semaphore, signal?: AbortSignal): Promise<Browser> {
     while (true) {
+      if (this.#slots !== slots)
+        throw new Error("the pool was closed while waiting for a browser");
       const dead = this.#idle.filter((browser) => browser.shouldRecycle);
       if (dead.length > 0) {
         this.#idle = this.#idle.filter((browser) => !browser.shouldRecycle);
@@ -203,13 +214,13 @@ export class BrowserPool implements AsyncDisposable {
       const idle = this.#idle.pop();
       if (idle !== undefined) return idle;
       if (this.#planFull) {
-        await this.#wait(); // 1 refusal is enough, do not retry
+        await abortable(this.#wait(), signal);
         continue;
       }
-      this.#owned += 1; // before the await: a start in flight is capacity too
+      this.#owned += 1;
       let browser: Browser;
       try {
-        browser = await this.#startBrowser();
+        browser = await this.#startBrowser(signal);
       } catch (err) {
         this.#owned -= 1;
         // with nothing of ours to wait for, the refusal is the caller's and the
@@ -288,11 +299,13 @@ export class BrowserPool implements AsyncDisposable {
     return outcomes.sort((a, b) => a.index - b.index);
   }
 
-  async #startBrowser(): Promise<Browser> {
-    const session = await this.#client.profiles.startOneTime(this.sessionOptions);
+  async #startBrowser(signal?: AbortSignal): Promise<Browser> {
+    const { profiles } = this.#client;
+    const session = await profiles.startOneTime(this.sessionOptions, { signal });
     const browser = new Browser(session, {
       blockResources: this.blockedResources,
       blockUrls: this.blockedUrls,
+      allowUrls: this.allowedUrls,
       createWebSocket: this.#createWebSocket,
       logger: this.#client.logger,
     });

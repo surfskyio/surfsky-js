@@ -31,11 +31,13 @@ export async function readExtension(
   };
 }
 
+const UPLOAD_TIMEOUT = 600_000;
+
 export function uploadSpec(name: string, filename: string, blob: Blob): Spec<Extension> {
   const form = new FormData();
   form.append("file", blob, filename);
   form.append("name", name);
-  return { method: "POST", path: "/extensions", body: form };
+  return { method: "POST", path: "/extensions", body: form, timeout: UPLOAD_TIMEOUT };
 }
 
 export function listAllSpec(): Spec<Extension[]> {

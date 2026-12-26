@@ -32,6 +32,23 @@ export async function withTimeout<T>(
   }
 }
 
+/** The promise, or the abort reason as soon as `signal` aborts. */
+export async function abortable<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal === undefined) return promise;
+  signal.throwIfAborted();
+  const aborted = Promise.withResolvers<never>();
+  const onAbort = (): void => aborted.reject(signal.reason);
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    return await Promise.race([promise, aborted.promise]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 /** A one-shot event: `wait()` resolves once `set()` was called. */
 export class Flag {
   readonly #resolvers: PromiseWithResolvers<void> = Promise.withResolvers<void>();

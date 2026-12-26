@@ -270,6 +270,18 @@ describe("signal", () => {
     ]);
   });
 
+  test("an abort between retries ends the start", async () => {
+    const { client, requests } = testClient([
+      { status: 429, headers: { "Retry-After": "30" }, json: { msg: "slow down" } },
+    ]);
+    const ac = new AbortController();
+    const started = client.session({ profileUuid: "p", signal: ac.signal });
+    await settle();
+    ac.abort(new Error("stop"));
+    await expect(started).rejects.toThrow("stop");
+    expect(requests).toHaveLength(1);
+  });
+
   test("an abort during connect closes the browser and stops the session", async () => {
     const { client, requests } = testClient([
       ok({ internal_uuid: "s1", ws_url: "ws://x" }),

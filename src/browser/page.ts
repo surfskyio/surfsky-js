@@ -1,6 +1,6 @@
 import { BrowserTimeoutError, CDPError, PageClosedError } from "../errors.js";
-import type { Cookie, Loose, WaitUntil } from "../types.js";
-import { isRecord } from "../types.js";
+import type { Cookie, CookieLike, Loose, WaitUntil } from "../types.js";
+import { fromCdpCookie, isRecord } from "../types.js";
 import { dropNulls, Flag, fromBase64, sleep, withTimeout } from "../util.js";
 import { Actions, cdpParams } from "./actions.js";
 import type { Browser } from "./browser.js";
@@ -37,12 +37,16 @@ const SELECT_STATE = `function () {
     disabled: o.matches(":disabled"), hidden: getComputedStyle(o).display === "none",
     box: listbox ? box(o) : null,
   }));
-  return {listbox, box: box(this), viewport: innerHeight, options};
+  return {
+    listbox, open: this.matches(":open"), box: box(this), viewport: innerHeight, options,
+  };
 }`;
 
 const INNER_TEXT = "function () { return this.innerText }";
 
 const IS_FOCUSED = "function () { return this.getRootNode().activeElement === this }";
+
+const IS_OPEN = "function () { return this.matches(':open') }";
 
 const IS_MAC = "navigator.platform.startsWith('Mac')";
 
@@ -97,11 +101,12 @@ export interface PassChallengeOptions {
 export interface ChallengeResult {
   status: Loose<"none" | "passed" | "solved" | "not_solved" | "blocked">;
   antibot: string | null;
-  reason: string | null;
+  reason: Loose<"timeout" | "no_solver" | "solve_failed" | "load_timeout"> | null;
   costUsd: number | null;
 }
 
 const CHALLENGE_TIMEOUT = 45_000;
+const CHALLENGE_REPLY_MARGIN = 10_000;
 
 export interface ScreenshotOptions {
   selector?: string;
@@ -110,17 +115,10 @@ export interface ScreenshotOptions {
   quality?: number;
 }
 
-export function cookieParam(
-  cookie: Cookie | Record<string, unknown>,
-): Record<string, unknown> {
+export function cookieParam(cookie: CookieLike): Record<string, unknown> {
   const out = dropNulls(cookie) as Record<string, unknown>;
   const expires = out.expirationDate;
   return expires === undefined ? out : { expires, ...out };
-}
-
-function fromCdpCookie(raw: Record<string, unknown>): Cookie {
-  const { expires, ...rest } = raw;
-  return (expires === undefined ? rest : { expirationDate: expires, ...rest }) as Cookie;
 }
 
 const NAVIGATED = "the page navigated while the command ran.";
@@ -860,19 +858,20 @@ export class Page extends Actions {
     }
     const box = state.options[index].box ?? state.box;
     if (!box.width || !box.height) throw new Error(`'${selector}' is not visible`);
-    await this.mouse.click(
-      box.x + box.width * (0.3 + Math.random() * 0.4),
-      box.y + box.height * (0.3 + Math.random() * 0.4),
-    );
+    if (!state.open) {
+      await this.mouse.click(
+        box.x + box.width * (0.3 + Math.random() * 0.4),
+        box.y + box.height * (0.3 + Math.random() * 0.4),
+      );
+    }
     if (!state.listbox) {
-      if (!(await this.#call(nodeId, IS_FOCUSED))) {
-        throw new Error(`'${selector}' did not take focus`);
+      if (!(await this.#call(nodeId, IS_OPEN))) {
+        throw new Error(`'${selector}' did not open`);
       }
       const at = options.findIndex((o) => o.selected);
       const shown = options.flatMap((o, i) => (o.disabled || o.hidden ? [] : [i]));
       const down = shown.filter((i) => at < i && i <= index).length;
       const up = shown.filter((i) => index <= i && i < at).length;
-      // Human.press reads "+" as a separator; one letter repeated cycles through the options
       const name: string = chosen.label.trimStart().toLowerCase().split("+")[0];
       const typed = Array.from(name).slice(0, 20);
       if (down + up > 3 && new Set(typed).size > 1) {
@@ -889,9 +888,14 @@ export class Page extends Actions {
     try {
       state = await this.#call(nodeId, SELECT_STATE);
     } catch (err) {
-      if (!(err instanceof CDPError) || this._loaderId === loaderId) throw err;
-      return chosen.value;
+      if (!(err instanceof CDPError)) throw err;
+      if (this._loaderId === loaderId) {
+        const rebuilt = await this.#nodeId(selector);
+        if (rebuilt === undefined) throw err;
+        state = await this.#call(rebuilt, SELECT_STATE);
+      }
     }
+    if (this._loaderId !== loaderId) return chosen.value;
     if (!isChosen(state)) throw new Error(`'${selector}' did not select '${wanted}'`);
     return chosen.value;
   }
@@ -1023,7 +1027,7 @@ export class Page extends Actions {
     }
   }
 
-  /** The first match has a bounding box. */
+  /** Any match has a bounding box. */
   isVisible(selector: string): Promise<boolean> {
     return this.#matches(selector, true);
   }
@@ -1035,7 +1039,7 @@ export class Page extends Actions {
     return html.outerHTML;
   }
 
-  async setCookies(cookies: (Cookie | Record<string, unknown>)[]): Promise<void> {
+  async setCookies(cookies: CookieLike[]): Promise<void> {
     await this.send("Network.setCookies", {
       cookies: cookies.map(cookieParam),
     });
@@ -1078,7 +1082,7 @@ export class Page extends Actions {
     const reply = await this._send(
       "Captcha.solve",
       cdpParams({ challengeOnly: true, ...options }),
-      (options.timeout ?? CHALLENGE_TIMEOUT) + 5_000,
+      (options.timeout ?? CHALLENGE_TIMEOUT) + CHALLENGE_REPLY_MARGIN,
     );
     return {
       status: reply.challenge,
@@ -1098,7 +1102,7 @@ export class Page extends Actions {
     if (options.quality !== undefined && format !== "png")
       params.quality = options.quality;
     if (options.selector !== undefined) {
-      params.clip = await this.#clip(options.selector);
+      Object.assign(params, await this.#clip(options.selector));
     } else if (fullPage) {
       const metrics = await this.send("Page.getLayoutMetrics");
       const viewport = metrics.cssLayoutViewport ?? metrics.layoutViewport;
@@ -1115,20 +1119,24 @@ export class Page extends Actions {
     return fromBase64(shot.data);
   }
 
-  async #clip(selector: string): Promise<Record<string, number>> {
+  async #clip(selector: string): Promise<Record<string, unknown>> {
     const nodeId = await this.#nodeId(selector);
     if (nodeId === undefined) throw new Error(`nothing matches '${selector}'`);
     await this.send("DOM.scrollIntoViewIfNeeded", { nodeId });
     const box = await this.send("DOM.getBoxModel", { nodeId });
     const metrics = await this.send("Page.getLayoutMetrics");
-    const viewport = metrics.cssVisualViewport ?? metrics.visualViewport ?? {};
+    const viewport = metrics.cssLayoutViewport ?? metrics.layoutViewport;
+    const { pageX = 0, pageY = 0 } =
+      metrics.cssVisualViewport ?? metrics.visualViewport ?? {};
     const quad = box.model.content as number[];
+    const x = quad[0] as number;
+    const y = quad[1] as number;
+    const width = (quad[2] as number) - x;
+    const height = (quad[5] as number) - y;
     return {
-      x: (quad[0] as number) + (viewport.pageX ?? 0),
-      y: (quad[1] as number) + (viewport.pageY ?? 0),
-      width: (quad[2] as number) - (quad[0] as number),
-      height: (quad[5] as number) - (quad[1] as number),
-      scale: 1,
+      clip: { x: x + pageX, y: y + pageY, width, height, scale: 1 },
+      captureBeyondViewport:
+        width > viewport.clientWidth || height > viewport.clientHeight,
     };
   }
 
@@ -1191,11 +1199,12 @@ export class Page extends Actions {
       this._browser.logger.warn("Fetch.requestPaused without a requestId");
       return;
     }
+    const url = String(event.request?.url ?? "");
+    const allowed = this._browser.allowedUrls.some((fragment) => url.includes(fragment));
     this._spawn(
-      this._send("Fetch.failRequest", {
-        requestId,
-        errorReason: "BlockedByClient",
-      }),
+      allowed
+        ? this._send("Fetch.continueRequest", { requestId })
+        : this._send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }),
     );
   }
 

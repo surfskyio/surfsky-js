@@ -68,17 +68,21 @@ export function normalizeBlocked(
   return blocked;
 }
 
-export function normalizeUrls(patterns?: readonly string[] | null): readonly string[] {
+export function normalizeUrls(
+  urls?: readonly string[] | null,
+  option = "blockUrls",
+): readonly string[] {
   // "*.png" as a string would become "*", ".", "p"... and "*" blocks all
-  if (typeof patterns === "string") {
-    throw new TypeError("blockUrls takes a list of patterns, not 1 string");
+  if (typeof urls === "string") {
+    throw new TypeError(`${option} takes a list of strings, not 1 string`);
   }
-  return [...(patterns ?? [])];
+  return [...(urls ?? [])];
 }
 
 export interface BrowserOptions {
   blockResources?: Iterable<string> | null;
   blockUrls?: readonly string[] | null;
+  allowUrls?: readonly string[] | null;
   connectTimeout?: number;
   commandTimeout?: number | null;
   createWebSocket?: CreateWebSocket;
@@ -99,6 +103,7 @@ export class Browser extends Page implements AsyncDisposable {
   readonly data: Record<string, unknown> = {};
   readonly blockedResources: ReadonlySet<string>;
   readonly blockedUrls: readonly string[];
+  readonly allowedUrls: readonly string[];
   readonly connectTimeout: number;
   readonly commandTimeout: number | null;
   readonly logger: Logger;
@@ -123,6 +128,7 @@ export class Browser extends Page implements AsyncDisposable {
     this.session = session;
     this.blockedResources = normalizeBlocked(options.blockResources);
     this.blockedUrls = normalizeUrls(options.blockUrls);
+    this.allowedUrls = normalizeUrls(options.allowUrls, "allowUrls");
     this.connectTimeout = options.connectTimeout ?? 30_000;
     this.commandTimeout =
       options.commandTimeout === undefined ? 60_000 : options.commandTimeout;

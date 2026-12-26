@@ -74,12 +74,12 @@ export class Keyboard {
   }
 
   type(text: string): Promise<any> {
-    // 2 s a character: the slowest of 1000 cloud personas took 0.5 on prose, 1.05 on newlines
     return this.#send("Human.type", { text }, text.length * 2000);
   }
 
-  press(key: string, options: PressOptions = {}): Promise<any> {
-    return this.#send("Human.press", cdpParams({ key, ...options }));
+  press(key: string, { modifiers = [], delay }: PressOptions = {}): Promise<any> {
+    const params = cdpParams({ key: [...modifiers, key].join("+"), delay });
+    return this.#send("Human.press", params);
   }
 }
 

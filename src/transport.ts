@@ -17,6 +17,7 @@ import {
   TrafficLimitError,
 } from "./errors.js";
 import { isRecord } from "./types.js";
+import { sleep as defaultSleep } from "./util.js";
 
 export const AUTH_HEADER = "X-Cloud-Api-Token";
 export const MAX_BACKOFF = 30_000;
@@ -89,6 +90,7 @@ export interface Spec<T> {
   parse?: (data: any) => T;
   acceptError?: (status: number, body: unknown) => boolean;
   timeout?: number;
+  signal?: AbortSignal;
 }
 
 export function spec<T>(s: Spec<T>): Spec<T> {
@@ -123,12 +125,9 @@ export interface SendOptions {
   backoff: number;
   timeout: number;
   logger: Logger;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   random?: () => number;
 }
-
-const defaultSleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
 
 export function buildUrl(baseUrl: string, path: string, params?: Params): string {
   const url = new URL(baseUrl + path);
@@ -154,15 +153,18 @@ export async function send(spec: Spec<unknown>, options: SendOptions): Promise<R
   const random = options.random ?? Math.random;
 
   for (let attempt = 0; ; attempt++) {
+    spec.signal?.throwIfAborted();
     let response: Response | undefined;
     let error: unknown;
     try {
-      response = await options.fetch(url, {
+      const reply = await options.fetch(url, {
         method,
         headers,
         body,
         signal: timeout > 0 ? AbortSignal.timeout(timeout) : undefined,
       });
+      await reply.clone().arrayBuffer();
+      response = reply;
     } catch (err) {
       error = err;
     }
@@ -187,7 +189,7 @@ export async function send(spec: Spec<unknown>, options: SendOptions): Promise<R
     options.logger.warn(
       `${method} ${spec.path} -> ${got}, retry in ${(delay / 1000).toFixed(1)}s`,
     );
-    await sleep(delay);
+    await sleep(delay, spec.signal);
   }
 }
 

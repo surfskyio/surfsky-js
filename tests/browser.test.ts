@@ -434,7 +434,11 @@ describe("options", () => {
     );
     expect(() => normalizeBlocked("image" as never)).toThrow(/not 1 string/);
     expect(normalizeUrls(["*.png"])).toEqual(["*.png"]);
-    expect(() => normalizeUrls("*.png" as never)).toThrow(/not 1 string/);
+    expect(() => normalizeUrls("*.png" as never)).toThrow(/blockUrls .* not 1 string/);
+    expect(
+      () =>
+        new Browser({ internal_uuid: "s", ws_url: "w" }, { allowUrls: "a.b" as never }),
+    ).toThrow(/allowUrls .* not 1 string/);
     expect(
       () => new Browser({ internal_uuid: "s", ws_url: "w" }, { blockResources: ["x"] }),
     ).toThrow(TypeError);

@@ -222,7 +222,7 @@ const domainRoute = z.strictObject({
 
 export type DomainRoute = z.infer<typeof domainRoute>;
 
-const cookieInput = z.union([z.string(), z.array(z.record(z.string(), z.unknown()))], {
+const cookieInput = z.union([z.string(), z.array(z.custom<CookieLike>(isRecord))], {
   error: "expected a cookie string or an array of cookie objects",
 });
 
@@ -285,6 +285,8 @@ const scrapeFormat = z.enum([
   "cookies",
 ]);
 
+const scrapeResource = z.enum(["image", "media", "font", "stylesheet"]);
+
 const scrapeAction = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("click"), selector: z.string() }),
   z.strictObject({ type: z.literal("type"), selector: z.string(), text: z.string() }),
@@ -330,7 +332,7 @@ const scrapeBase = z.strictObject({
   auto_captcha_solve: z.boolean().optional(),
   actions: z.array(scrapeAction).max(10).optional(),
   /** Absent: the server default; `[]` blocks nothing. */
-  block_resources: z.array(z.enum(["image", "media", "font", "stylesheet"])).optional(),
+  block_resources: z.array(scrapeResource).optional(),
 });
 
 const scrapeRequest = scrapeBase.extend({
@@ -374,6 +376,7 @@ export type ListPageRequest = z.infer<typeof listPageRequest>;
 export type ScrapeRequest = z.input<typeof scrapeRequest>;
 export type ProfileScrapeRequest = z.infer<typeof profileScrapeRequest>;
 export type ScrapeFormat = z.infer<typeof scrapeFormat>;
+export type ScrapeResource = z.infer<typeof scrapeResource>;
 export type ScrapeAction = z.infer<typeof scrapeAction>;
 
 type Parser<T> = (value: unknown) => T;
@@ -485,6 +488,15 @@ export interface Cookie {
   httpOnly?: boolean | null;
   sameSite?: string | null;
   secure?: boolean | null;
+}
+
+/** A `Cookie`, or a cookie as CDP and Playwright write it. */
+export type CookieLike = Cookie | Record<string, unknown>;
+
+/** CDP names the expiry `expires`. */
+export function fromCdpCookie(raw: Record<string, unknown>): Cookie {
+  const { expires, ...rest } = raw;
+  return (expires === undefined ? rest : { expirationDate: expires, ...rest }) as Cookie;
 }
 
 export interface ScrapeMetadata {
@@ -619,6 +631,13 @@ export interface Extension {
   name?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+}
+
+export interface Region {
+  cluster?: string | null;
+  namespace?: string | null;
+  managed?: boolean | null;
+  url?: string | null;
 }
 
 export interface BrowserLimits {

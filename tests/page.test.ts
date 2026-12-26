@@ -302,6 +302,24 @@ describe("Fetch interception", () => {
       },
     ]);
   });
+
+  test("an allowed URL loads although its type is blocked", async () => {
+    const { chrome, sessionId } = await start({
+      blockResources: ["image"],
+      allowUrls: ["challenges.cloudflare.com"],
+    });
+    const pause = (requestId: string, url: string) =>
+      chrome.event("Fetch.requestPaused", { requestId, request: { url } }, sessionId);
+    pause("R1", "https://challenges.cloudflare.com/a.png");
+    pause("R2", "https://x.test/a.png");
+    await settle();
+    expect(chrome.called("Fetch.continueRequest")).toMatchObject([
+      { params: { requestId: "R1" }, sessionId },
+    ]);
+    expect(chrome.called("Fetch.failRequest")).toMatchObject([
+      { params: { requestId: "R2", errorReason: "BlockedByClient" }, sessionId },
+    ]);
+  });
 });
 
 describe("evaluate", () => {
@@ -469,9 +487,11 @@ describe("selectOption", () => {
       hidden?: string[];
       boxes?: Box[];
       box?: Box;
+      open?: boolean;
     } = {},
   ): Record<string, unknown> => ({
     listbox: given.boxes !== undefined,
+    open: given.open ?? false,
     box: given.box ?? SELECT_BOX,
     viewport: 800,
     options: labels.map((label, i) => ({
@@ -485,14 +505,17 @@ describe("selectOption", () => {
     })),
   });
 
-  const selecting = async (
-    ...states: (Record<string, unknown> | (() => unknown))[]
+  type State = Record<string, unknown> | (() => unknown);
+
+  const selectingWith = async (
+    { opens }: { opens: boolean },
+    ...states: State[]
   ): Promise<FakeBrowser & { human: () => [string, any][] }> => {
     const started = await start();
     started.chrome.respond("DOM.querySelector", () => ({ nodeId: 5 }));
     started.chrome.respond("Runtime.callFunctionOn", (p) => {
       if (!p.functionDeclaration.includes("listbox")) {
-        return { result: { type: "boolean", value: true } };
+        return { result: { type: "boolean", value: opens } };
       }
       const state = states.shift();
       return typeof state === "function"
@@ -505,6 +528,8 @@ describe("selectOption", () => {
         .map((c) => [c.method, c.params]);
     return { ...started, human };
   };
+  const selecting = (...states: State[]): ReturnType<typeof selectingWith> =>
+    selectingWith({ opens: true }, ...states);
 
   const inside = ([, p]: [string, any], box: Box): boolean =>
     box.x <= p.x && p.x <= box.x + box.width && box.y <= p.y && p.y <= box.y + box.height;
@@ -532,6 +557,29 @@ describe("selectOption", () => {
     ]);
   });
 
+  test("does not click an open list shut", async () => {
+    const { browser, human } = await selecting(
+      selectState(FRUIT, { selected: ["Choose"], open: true }),
+      selectState(FRUIT, { selected: ["Apple"] }),
+    );
+    expect(await browser.selectOption("#fruit", "apple")).toBe("apple");
+    expect(human()).toEqual([
+      ["Human.press", { key: "ArrowDown" }],
+      ["Human.press", { key: "Enter" }],
+    ]);
+  });
+
+  test("sends no keys when the click did not open the list", async () => {
+    const { browser, human } = await selectingWith(
+      { opens: false },
+      selectState(FRUIT, { selected: ["Choose"] }),
+    );
+    await expect(browser.selectOption("#fruit", "apple")).rejects.toThrow(
+      "'#fruit' did not open",
+    );
+    expect(human().map(([method]) => method)).toEqual(["Human.click"]);
+  });
+
   test("returns an option already chosen", async () => {
     const { browser } = await selecting(selectState(FRUIT, { selected: ["Apple"] }));
     expect(await browser.selectOption("#fruit", { label: "Apple" })).toBe("apple");
@@ -547,18 +595,61 @@ describe("selectOption", () => {
     );
   });
 
+  const gone = { error: { message: "No node with given id found" } };
+
   test("returns when the change loads another document", async () => {
-    const gone = { error: { message: "No node with given id found" } };
     const { browser, chrome, sessionId } = await selecting(
       selectState(FRUIT, { selected: ["Choose"] }),
       () => {
         chrome.lifecycle(sessionId, "next", ["init"]);
         return gone;
       },
-      selectState(FRUIT, { selected: ["Choose"] }),
-      () => gone,
     );
     expect(await browser.selectOption("#fruit", "apple")).toBe("apple");
+  });
+
+  test("returns when the page rebuilds the select", async () => {
+    const { browser } = await selecting(
+      selectState(FRUIT, { selected: ["Choose"] }),
+      () => gone,
+      selectState(FRUIT, { selected: ["Apple"] }),
+    );
+    expect(await browser.selectOption("#fruit", "apple")).toBe("apple");
+  });
+
+  test("complains when the rebuilt select shows another option", async () => {
+    const { browser } = await selecting(
+      selectState(FRUIT, { selected: ["Choose"] }),
+      () => gone,
+      selectState(FRUIT, { selected: ["Choose"] }),
+    );
+    await expect(browser.selectOption("#fruit", "apple")).rejects.toThrow(
+      "'#fruit' did not select 'apple'",
+    );
+  });
+
+  test("does not judge the choice by the next document", async () => {
+    const { browser, chrome, sessionId } = await selecting(
+      selectState(FRUIT, { selected: ["Choose"] }),
+      () => gone,
+      () => {
+        chrome.lifecycle(sessionId, "next", ["init"]);
+        return {
+          result: { type: "object", value: selectState(FRUIT, { selected: ["Choose"] }) },
+        };
+      },
+    );
+    expect(await browser.selectOption("#fruit", "apple")).toBe("apple");
+  });
+
+  test("raises when the page removed the select", async () => {
+    const { browser, chrome } = await selecting(
+      selectState(FRUIT, { selected: ["Choose"] }),
+      () => {
+        chrome.respond("DOM.querySelector", () => ({ nodeId: 0 }));
+        return gone;
+      },
+    );
     await expect(browser.selectOption("#fruit", "apple")).rejects.toThrow(
       "No node with given id found",
     );
@@ -1240,7 +1331,7 @@ describe("screenshot", () => {
     }));
     chrome.respond("Page.getLayoutMetrics", () => ({
       cssContentSize: { width: 16001252, height: 3000 },
-      cssLayoutViewport: { clientWidth: 1425 },
+      cssLayoutViewport: { clientWidth: 1425, clientHeight: 825 },
       cssVisualViewport: { pageX: 5, pageY: 100 },
     }));
     expect([...(await browser.screenshot())]).toEqual([137, 80, 78, 71]);
@@ -1265,6 +1356,15 @@ describe("screenshot", () => {
     ]);
     expect(chrome.called("DOM.scrollIntoViewIfNeeded")[0]?.params).toEqual({
       nodeId: 4,
+    });
+    chrome.respond("DOM.getBoxModel", () => ({
+      model: { content: [10, 20, 110, 20, 110, 920, 10, 920] },
+    }));
+    await browser.screenshot({ selector: "#tall" });
+    expect(chrome.called("Page.captureScreenshot").at(-1)?.params).toEqual({
+      format: "png",
+      captureBeyondViewport: true,
+      clip: { x: 15, y: 120, width: 100, height: 900, scale: 1 },
     });
     chrome.respond("DOM.querySelector", () => ({ nodeId: 0 }));
     await expect(browser.screenshot({ selector: "#gone" })).rejects.toThrow(
@@ -1525,6 +1625,17 @@ describe("passChallenge", () => {
       result: { challenge: "passed" },
     });
     expect((await result).status).toBe("passed");
+  });
+
+  test("the reply may come up to 10 s after the timeout", async () => {
+    const { browser, chrome } = await start({ commandTimeout: 20 });
+    chrome.hangs.add("Captcha.solve");
+    vi.useFakeTimers();
+    const failed = expect(browser.passChallenge({ timeout: 1000 })).rejects.toThrow(
+      "within 11000ms",
+    );
+    await vi.advanceTimersByTimeAsync(11_000);
+    await failed;
   });
 
   test("typing a long text outlasts a short commandTimeout", async () => {

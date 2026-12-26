@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { ok, testClient } from "./helpers.js";
 
 describe("proxies", () => {
@@ -55,7 +55,10 @@ describe("extensions", () => {
       ok({ uuid: "e" }),
       ok({ uuid: "e" }),
     ]);
+    const timeout = vi.spyOn(AbortSignal, "timeout");
     await client.extensions.upload(new Uint8Array([1, 2]), "bytes");
+    expect(timeout).toHaveBeenCalledWith(600_000);
+    timeout.mockRestore();
     await client.extensions.upload(new File([new Uint8Array([3])], "my.zip"), "blob");
     await client.extensions.upload(
       new URL("../package.json", import.meta.url).pathname,
@@ -112,6 +115,13 @@ describe("account", () => {
     const { client, requests } = testClient([ok({ parallel_browsers: 3 })]);
     expect(await client.account.browserLimits()).toEqual({ parallel_browsers: 3 });
     expect(requests.map((r) => r.path)).toEqual(["/users/browser-limits"]);
+  });
+
+  test("region", async () => {
+    const region = { cluster: "de2", namespace: "ns", managed: true, url: "" };
+    const { client, requests } = testClient([ok(region)]);
+    expect(await client.account.region()).toEqual(region);
+    expect(requests.map((r) => r.path)).toEqual(["/users/region"]);
   });
 
   test("maxBrowsers: env, then the plan, then the default", async () => {
