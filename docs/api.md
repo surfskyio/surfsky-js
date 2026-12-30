@@ -233,7 +233,7 @@ is accepted.
 | --- | --- |
 | `client.profiles` | `startOneTime(options, { signal })`, `start(uuid, options, { signal })` (an abort of `signal` stops the retries, not a request already sent), `stop(session)`, `stopAll()`, `listActive()`, `create({ title, fingerprint, description, proxy, cookies, storage_options })`, `get(uuid)`, `update(uuid, fields)`, `delete(uuid)`, `deleteMany(uuids)`, `listPage({ page, page_len, ordering })`, `iterAll({ page_len, ordering })`, `exportCookies(uuid, { export_format })`, `importCookies(uuid, cookies)`, `scrape(session, url, options)` |
 | `client.proxies` | `countries(type)` (`residential` by default, or `datacenter`), `regions(country)`, `cities(country, region)`, `traffic()`. `traffic()` returns `{ datacenter, residential }`: datacenter has the limit, bytes used and remaining (`-1` is unlimited), `reset_time` and the last `24h`, `7d` and `30d`; residential, which counts mobile traffic in, has the three windows. A kind the plan lacks is `null`. |
-| `client.fingerprints` | `renderers(os, osArch)`, `screens(os, osArch)`, `deviceModels({ os, os_arch, os_version, device_type })` |
+| `client.fingerprints` | `platforms()`, `renderers(os, osArch)`, `screens(os, osArch)`, `deviceModels({ os, os_arch, os_version, device_type })` |
 | `client.extensions` | `upload(file, name)` (path, bytes or Blob, zip up to 100 MB), `listAll()`, `get(uuid)`, `update(uuid, { name })`, `delete(uuid)` |
 | `client.account` | `browserLimits()`, `maxBrowsers()`, `region()` |
 

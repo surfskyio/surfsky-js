@@ -1,6 +1,14 @@
 import type { Surfsky } from "../client.js";
 import type { Spec } from "../transport.js";
-import type { Arch, DeviceModel, DeviceType, OS, Renderer, Screen } from "../types.js";
+import type {
+  Arch,
+  DeviceModel,
+  DeviceType,
+  OS,
+  Platform,
+  Renderer,
+  Screen,
+} from "../types.js";
 
 const list = (data: unknown): any => data ?? [];
 
@@ -9,6 +17,10 @@ export interface DeviceModelsOptions {
   os_arch?: Arch;
   os_version?: string;
   device_type?: DeviceType;
+}
+
+export function platformsSpec(): Spec<Platform[]> {
+  return { method: "GET", path: "/fingerprint/platforms", parse: list };
 }
 
 export function renderersSpec(os: OS, osArch: Arch): Spec<Renderer[]> {
@@ -48,6 +60,10 @@ export class Fingerprints {
 
   constructor(client: Surfsky) {
     this.client = client;
+  }
+
+  async platforms(): Promise<Platform[]> {
+    return this.client.call(platformsSpec());
   }
 
   async renderers(os: OS, osArch: Arch): Promise<Renderer[]> {

@@ -608,6 +608,16 @@ export interface ProxyTraffic {
   residential: TrafficStats | null;
 }
 
+export interface PlatformArch {
+  arch: Loose<Arch>;
+  os_versions: string[];
+}
+
+export interface Platform {
+  os: Loose<OS>;
+  archs: PlatformArch[];
+}
+
 export interface Renderer {
   value: string;
   platform?: string | null;

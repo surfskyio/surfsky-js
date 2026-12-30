@@ -30,17 +30,23 @@ describe("proxies", () => {
 
 describe("fingerprints", () => {
   test("query params", async () => {
+    const platforms = [
+      { os: "win", archs: [{ arch: "x86", os_versions: ["10", "11"] }] },
+    ];
     const { client, requests } = testClient([
+      ok(platforms),
       ok([{ value: "r" }]),
       ok([]),
       ok([{ value: "m" }]),
     ]);
+    expect(await client.fingerprints.platforms()).toEqual(platforms);
     expect(await client.fingerprints.renderers("win", "x86")).toEqual([{ value: "r" }]);
     expect(await client.fingerprints.screens("mac", "arm")).toEqual([]);
     expect(
       await client.fingerprints.deviceModels({ os: "android", device_type: "phone" }),
     ).toEqual([{ value: "m" }]);
     expect(requests.map((r) => r.path)).toEqual([
+      "/fingerprint/platforms",
       "/fingerprint/renderers?os=win&os_arch=x86",
       "/fingerprint/screens?os=mac&os_arch=arm",
       "/fingerprint/device_models?os=android&device_type=phone",
