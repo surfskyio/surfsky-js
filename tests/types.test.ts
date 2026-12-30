@@ -146,6 +146,15 @@ describe("session start requests", () => {
     });
   });
 
+  test("flags and ca_certificates ride on both start requests", () => {
+    const browser_settings = {
+      flags: ["--force-dark-mode"],
+      ca_certificates: ["-----BEGIN CERTIFICATE-----"],
+    };
+    expect(parseOneTimeStartRequest({ browser_settings })).toEqual({ browser_settings });
+    expect(parseProfileStartRequest({ browser_settings })).toEqual({ browser_settings });
+  });
+
   test("anti_captcha rides on both start requests", () => {
     const anti_captcha = { enabled: true, auto_captcha_types: ["datadome_click"] };
     expect(parseOneTimeStartRequest({ anti_captcha })).toEqual({ anti_captcha });

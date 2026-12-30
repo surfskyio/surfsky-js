@@ -136,6 +136,8 @@ const browserSettings = z.strictObject({
   inactive_kill_timeout: z.number().int().optional(),
   cache_enabled: z.boolean().optional(),
   cache_key: z.string().optional(),
+  flags: z.array(z.string()).optional(),
+  ca_certificates: z.array(z.string()).optional(),
 });
 
 export type BrowserSettings = z.infer<typeof browserSettings>;
